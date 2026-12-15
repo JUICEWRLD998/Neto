@@ -12,6 +12,7 @@
     "smoke:testnet": "pnpm build && node scripts/smoke-testnet.mjs"
   },
   "dependencies": {
+    "@ckb-ccc/core": "1.25.0",
     "@fastify/cors": "^10.0.1",
     "fastify": "^5.2.1"
   },

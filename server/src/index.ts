@@ -1,5 +1,6 @@
 import cors from "@fastify/cors";
 import Fastify from "fastify";
+import { createPodCellMinter, verifyPodCellOnChain } from "./ckb/pod-cell.js";
 import { NetoCoordinator } from "./engine.js";
 import { createSettlementGateway } from "./fiber/gateway.js";
 
@@ -10,11 +11,16 @@ const app = Fastify({ logger: true });
 await app.register(cors, { origin: true });
 
 const gateway = await createSettlementGateway();
-const coordinator = new NetoCoordinator(gateway);
+const podCellMinter = createPodCellMinter();
+const coordinator = new NetoCoordinator(gateway, { podCellMinter });
 await coordinator.init();
 
 app.log.info(
-  { engineMode: gateway.mode, engineLabel: gateway.engineLabel },
+  {
+    engineMode: gateway.mode,
+    engineLabel: gateway.engineLabel,
+    liveCkbMinter: podCellMinter.isLive,
+  },
   "Neto settlement engine initialized"
 );
 
@@ -37,6 +43,15 @@ app.get("/api/state", async () => {
 
 app.get("/api/receipts", async () => {
   return { receipts: coordinator.getSnapshot().receipts };
+});
+
+app.get<{ Params: { txHash: string } }>("/api/receipts/verify/:txHash", async (request, reply) => {
+  try {
+    const verified = await verifyPodCellOnChain(request.params.txHash);
+    return verified;
+  } catch (err) {
+    return reply.code(400).send({ error: (err as Error).message });
+  }
 });
 
 app.get("/api/stream", async (request, reply) => {
@@ -134,6 +149,15 @@ app.post<{ Params: { id: string } }>("/api/loads/:id/reveal-pod", async (request
   try {
     const load = await coordinator.revealPodAndSettle(request.params.id);
     return { load, state: coordinator.getSnapshot() };
+  } catch (err) {
+    return reply.code(400).send({ error: (err as Error).message });
+  }
+});
+
+app.post<{ Params: { id: string } }>("/api/loads/:id/release-key-only", async (request, reply) => {
+  try {
+    const handoff = coordinator.releasePodKeyForOwnNode(request.params.id);
+    return { handoff, state: coordinator.getSnapshot() };
   } catch (err) {
     return reply.code(400).send({ error: (err as Error).message });
   }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { SystemSnapshot } from "@/types";
+import type { SystemSnapshot, VerifiedOnChainPodCell } from "@/types";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
@@ -22,13 +22,31 @@ export const netoApi = {
     if (!res.ok) throw new Error(`Failed to fetch state (${res.status})`);
     return (await res.json()) as SystemSnapshot;
   },
+  verifyPodCell: async (txHash: string): Promise<VerifiedOnChainPodCell> => {
+    const res = await fetch(`${API_BASE}/api/receipts/verify/${encodeURIComponent(txHash.trim())}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ?? `Verification failed (${res.status})`);
+    return data as VerifiedOnChainPodCell;
+  },
   dispatchLoad: (id: string) => postJson<{ state: SystemSnapshot }>(`/api/loads/${id}/dispatch`),
   simulateBrokerAttack: (id: string) =>
     postJson<{ rejected: true; error: string; state: SystemSnapshot }>(`/api/loads/${id}/attack-broker`),
   arriveAtDock: (id: string) => postJson<{ state: SystemSnapshot }>(`/api/loads/${id}/arrive-dock`),
   revealPod: (id: string) => postJson<{ state: SystemSnapshot }>(`/api/loads/${id}/reveal-pod`),
+  releaseKeyOnly: (id: string) =>
+    postJson<{
+      handoff: {
+        loadId: string;
+        paymentHash: string;
+        preimage: string;
+        carrierNetCkb: number;
+        cliCommand: string;
+      };
+      state: SystemSnapshot;
+    }>(`/api/loads/${id}/release-key-only`),
   rejectLoad: (id: string) => postJson<{ state: SystemSnapshot }>(`/api/loads/${id}/reject-load`),
   resetLoad: (id: string) => postJson<{ state: SystemSnapshot }>(`/api/loads/${id}/reset`),
+  rebalanceChannels: () => postJson<{ state: SystemSnapshot }>("/api/channels/rebalance"),
   createLoad: (payload: {
     origin: string;
     destination: string;
