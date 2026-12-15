@@ -1,0 +1,359 @@
+{
+  "project": "Neto",
+  "phase": "P0 Risk Spike",
+  "network": "CKB Pudge Testnet + Fiber v0.10.1",
+  "executedAt": "2026-12-15T11:04:48.571Z",
+  "nodes": {
+    "shipper": {
+      "name": "neto-shipper",
+      "version": "0.10.1",
+      "pubkey": "02c82ef45e5ab8071d3adf1138807c6dc7535b2e651f06b4f858b39a933ac8b88e"
+    },
+    "broker": {
+      "name": "neto-broker",
+      "version": "0.10.1",
+      "pubkey": "031c1468ed45c11edd03c2b50012296443427c8648f878eb7f3d6378fd80841b90"
+    },
+    "carrier": {
+      "name": "neto-carrier",
+      "version": "0.10.1",
+      "pubkey": "03e637bb746340b898acb51632ffa0782ca54a255da65ed04e0800fa0313cedbaa"
+    }
+  },
+  "channels": {
+    "shipperToBroker": {
+      "channelId": "0x077692963bc710d1aeb7b804e35a962f3ccafbecb3cbea9610e9e2ca2228decb",
+      "outpoint": "0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a00000000",
+      "fundingTxHash": "0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a",
+      "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a",
+      "public": true
+    },
+    "brokerToCarrier": {
+      "channelId": "0x8a388794a04973002a87e67219ae36b435dda836defcdf78f87ae47d50582ec3",
+      "outpoint": "0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb04017126400000000",
+      "fundingTxHash": "0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb040171264",
+      "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb040171264",
+      "public": true,
+      "tlcFeeProportionalMillionths": "80000"
+    },
+    "shipperToCarrierDetention": {
+      "channelId": "0x6e1b22e40ef45a391d5ba7fc3cda550d2b539160cb26ee58d66a3368bee35e0b",
+      "outpoint": "0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f100000000",
+      "fundingTxHash": "0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f1",
+      "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f1",
+      "public": false
+    }
+  },
+  "threeHopHoldEscrow": {
+    "loadId": "NT-4091",
+    "paymentHash": "0x7154f1a3d3851dc508c260347db2ab56e9ff4eb6f23909d672254bdbe7adbda8",
+    "preimage": "0x71bb0581872142f268c50c9f2e038a0171cceec469098f54cea265ebd742a44f",
+    "dryRunFeeCkb": 8,
+    "brokerFeePercent": 8,
+    "settleElapsedMs": 156,
+    "shipperFreightDeltaCkb": -108,
+    "brokerNetFeeDeltaCkb": 8,
+    "carrierFreightDeltaCkb": 100,
+    "preimageRevealedToShipper": true,
+    "balancesBefore": {
+      "shipper_to_broker": {
+        "channel_id": "0x077692963bc710d1aeb7b804e35a962f3ccafbecb3cbea9610e9e2ca2228decb",
+        "channel_outpoint": "0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a00000000",
+        "local_balance": "40000000000",
+        "local_ckb": 400,
+        "remote_balance": "0",
+        "remote_ckb": 0,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "1000"
+      },
+      "broker_from_shipper": {
+        "channel_id": "0x077692963bc710d1aeb7b804e35a962f3ccafbecb3cbea9610e9e2ca2228decb",
+        "channel_outpoint": "0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a00000000",
+        "local_balance": "0",
+        "local_ckb": 0,
+        "remote_balance": "40000000000",
+        "remote_ckb": 400,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "1000"
+      },
+      "broker_to_carrier": {
+        "channel_id": "0x8a388794a04973002a87e67219ae36b435dda836defcdf78f87ae47d50582ec3",
+        "channel_outpoint": "0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb04017126400000000",
+        "local_balance": "40000000000",
+        "local_ckb": 400,
+        "remote_balance": "0",
+        "remote_ckb": 0,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "80000"
+      },
+      "carrier_from_broker": {
+        "channel_id": "0x8a388794a04973002a87e67219ae36b435dda836defcdf78f87ae47d50582ec3",
+        "channel_outpoint": "0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb04017126400000000",
+        "local_balance": "0",
+        "local_ckb": 0,
+        "remote_balance": "40000000000",
+        "remote_ckb": 400,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "1000"
+      },
+      "shipper_to_carrier_detention": {
+        "channel_id": "0x6e1b22e40ef45a391d5ba7fc3cda550d2b539160cb26ee58d66a3368bee35e0b",
+        "channel_outpoint": "0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f100000000",
+        "local_balance": "10000000000",
+        "local_ckb": 100,
+        "remote_balance": "0",
+        "remote_ckb": 0,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "1000"
+      },
+      "carrier_from_shipper_detention": {
+        "channel_id": "0x6e1b22e40ef45a391d5ba7fc3cda550d2b539160cb26ee58d66a3368bee35e0b",
+        "channel_outpoint": "0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f100000000",
+        "local_balance": "0",
+        "local_ckb": 0,
+        "remote_balance": "10000000000",
+        "remote_ckb": 100,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "1000"
+      }
+    },
+    "balancesDuringHold": {
+      "shipper_to_broker": {
+        "channel_id": "0x077692963bc710d1aeb7b804e35a962f3ccafbecb3cbea9610e9e2ca2228decb",
+        "channel_outpoint": "0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a00000000",
+        "local_balance": "40000000000",
+        "local_ckb": 400,
+        "remote_balance": "0",
+        "remote_ckb": 0,
+        "offered_tlc_balance": "10800000000",
+        "offered_tlc_ckb": 108,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "1000"
+      },
+      "broker_from_shipper": {
+        "channel_id": "0x077692963bc710d1aeb7b804e35a962f3ccafbecb3cbea9610e9e2ca2228decb",
+        "channel_outpoint": "0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a00000000",
+        "local_balance": "0",
+        "local_ckb": 0,
+        "remote_balance": "40000000000",
+        "remote_ckb": 400,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "10800000000",
+        "received_tlc_ckb": 108,
+        "tlc_fee_proportional_millionths": "1000"
+      },
+      "broker_to_carrier": {
+        "channel_id": "0x8a388794a04973002a87e67219ae36b435dda836defcdf78f87ae47d50582ec3",
+        "channel_outpoint": "0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb04017126400000000",
+        "local_balance": "40000000000",
+        "local_ckb": 400,
+        "remote_balance": "0",
+        "remote_ckb": 0,
+        "offered_tlc_balance": "10000000000",
+        "offered_tlc_ckb": 100,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "80000"
+      },
+      "carrier_from_broker": {
+        "channel_id": "0x8a388794a04973002a87e67219ae36b435dda836defcdf78f87ae47d50582ec3",
+        "channel_outpoint": "0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb04017126400000000",
+        "local_balance": "0",
+        "local_ckb": 0,
+        "remote_balance": "40000000000",
+        "remote_ckb": 400,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "10000000000",
+        "received_tlc_ckb": 100,
+        "tlc_fee_proportional_millionths": "1000"
+      }
+    },
+    "balancesAfter": {
+      "shipper_to_broker": {
+        "channel_id": "0x077692963bc710d1aeb7b804e35a962f3ccafbecb3cbea9610e9e2ca2228decb",
+        "channel_outpoint": "0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a00000000",
+        "local_balance": "29200000000",
+        "local_ckb": 292,
+        "remote_balance": "10800000000",
+        "remote_ckb": 108,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "1000"
+      },
+      "broker_from_shipper": {
+        "channel_id": "0x077692963bc710d1aeb7b804e35a962f3ccafbecb3cbea9610e9e2ca2228decb",
+        "channel_outpoint": "0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a00000000",
+        "local_balance": "10800000000",
+        "local_ckb": 108,
+        "remote_balance": "29200000000",
+        "remote_ckb": 292,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "1000"
+      },
+      "broker_to_carrier": {
+        "channel_id": "0x8a388794a04973002a87e67219ae36b435dda836defcdf78f87ae47d50582ec3",
+        "channel_outpoint": "0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb04017126400000000",
+        "local_balance": "30000000000",
+        "local_ckb": 300,
+        "remote_balance": "10000000000",
+        "remote_ckb": 100,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "80000"
+      },
+      "carrier_from_broker": {
+        "channel_id": "0x8a388794a04973002a87e67219ae36b435dda836defcdf78f87ae47d50582ec3",
+        "channel_outpoint": "0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb04017126400000000",
+        "local_balance": "10000000000",
+        "local_ckb": 100,
+        "remote_balance": "30000000000",
+        "remote_ckb": 300,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "1000"
+      },
+      "shipper_to_carrier_detention": {
+        "channel_id": "0x6e1b22e40ef45a391d5ba7fc3cda550d2b539160cb26ee58d66a3368bee35e0b",
+        "channel_outpoint": "0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f100000000",
+        "local_balance": "9850000000",
+        "local_ckb": 98.5,
+        "remote_balance": "150000000",
+        "remote_ckb": 1.5,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "1000"
+      },
+      "carrier_from_shipper_detention": {
+        "channel_id": "0x6e1b22e40ef45a391d5ba7fc3cda550d2b539160cb26ee58d66a3368bee35e0b",
+        "channel_outpoint": "0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f100000000",
+        "local_balance": "150000000",
+        "local_ckb": 1.5,
+        "remote_balance": "9850000000",
+        "remote_ckb": 98.5,
+        "offered_tlc_balance": "0",
+        "offered_tlc_ckb": 0,
+        "received_tlc_balance": "0",
+        "received_tlc_ckb": 0,
+        "tlc_fee_proportional_millionths": "1000"
+      }
+    }
+  },
+  "doubleBrokeringAttack": {
+    "rogueBrokerRejected": true,
+    "rogueBrokerError": {
+      "code": -32000,
+      "message": "Invoice not found"
+    },
+    "forgedPreimageRejected": true,
+    "forgedPreimageError": {
+      "code": -32000,
+      "message": "Hash mismatch"
+    }
+  },
+  "concurrentDetentionStream": {
+    "ticksCount": 3,
+    "totalDetentionCkb": 1.5,
+    "brokerSkimCkb": 0,
+    "holdInvoiceRemainedReceivedDuringStream": true,
+    "ticks": [
+      {
+        "tick": 1,
+        "timestamp": "2026-12-15T11:04:11.533Z",
+        "amountCkb": 0.5,
+        "feeShannons": "0",
+        "elapsedMs": 338,
+        "paymentHash": "0x170c1a235628ae5d2eb3a6816ce8b9a06ed19765c58677a586e0b8ff951cd84a",
+        "customRecords": {
+          "0x1": "0x4e542d34303931",
+          "0x2": "0x646574656e74696f6e2d6d696e2d31",
+          "0x3": "0x323032362d31322d31355431313a30343a31312e3533335a"
+        }
+      },
+      {
+        "tick": 2,
+        "timestamp": "2026-12-15T11:04:11.873Z",
+        "amountCkb": 0.5,
+        "feeShannons": "0",
+        "elapsedMs": 330,
+        "paymentHash": "0xbfc99c50b965db02fef6366bdd579b31552ff1c6bdfd2e1ab0cc4f79cfac4399",
+        "customRecords": {
+          "0x1": "0x4e542d34303931",
+          "0x2": "0x646574656e74696f6e2d6d696e2d32",
+          "0x3": "0x323032362d31322d31355431313a30343a31312e3837335a"
+        }
+      },
+      {
+        "tick": 3,
+        "timestamp": "2026-12-15T11:04:12.204Z",
+        "amountCkb": 0.5,
+        "feeShannons": "0",
+        "elapsedMs": 328,
+        "paymentHash": "0x90be5912ce57b583875fb7cb9244b06c8bae6a28de0791d21ee5e1a019136588",
+        "customRecords": {
+          "0x1": "0x4e542d34303931",
+          "0x2": "0x646574656e74696f6e2d6d696e2d33",
+          "0x3": "0x323032362d31322d31355431313a30343a31322e3230345a"
+        }
+      }
+    ]
+  },
+  "damagedLoadCancelTest": {
+    "paymentHash": "0x6939f2d9a666caac241a26d444fd7ddae2963caec8ce520f2d6e3cd30d6090e0",
+    "cancelElapsedMs": 174,
+    "finalPaymentStatus": "Failed"
+  },
+  "ckbPodReceiptCell": {
+    "txHash": "0xd30bda9b1d0b05ef303fb51757183d87a4253f517e5ed96c06f491943fba0a57",
+    "blockHash": "0xb3b333b4140f8833f7900c6c101574a1045d6c1b93f7def47318396e8e782981",
+    "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0xd30bda9b1d0b05ef303fb51757183d87a4253f517e5ed96c06f491943fba0a57",
+    "cellIndex": 0,
+    "dataBytesLength": 421,
+    "verifiedOnChainPayload": {
+      "proto": "neto-fmcsa-371.3-v1",
+      "loadId": "NT-4091",
+      "corridor": "Chicago, IL -> Atlanta, GA (Reefer)",
+      "paymentHash": "0x7154f1a3d3851dc508c260347db2ab56e9ff4eb6f23909d672254bdbe7adbda8",
+      "preimage": "0x71bb0581872142f268c50c9f2e038a0171cceec469098f54cea265ebd742a44f",
+      "shipperPaidCkb": 108,
+      "brokerFeeCkb": 8,
+      "brokerFeeBps": 800,
+      "carrierNetCkb": 100,
+      "detentionTicks": 3,
+      "detentionTotalCkb": 1.5,
+      "settledAt": "2026-12-15T11:04:13.212Z"
+    },
+    "sha256Verified": true
+  }
+}
