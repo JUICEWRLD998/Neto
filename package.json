@@ -1,0 +1,14 @@
+{
+  "name": "neto",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Neto — 3-hop Fiber Network freight escrow that eliminates double-brokering and streams dock detention live on CKB.",
+  "type": "module",
+  "scripts": {
+    "p0:setup": "powershell -ExecutionPolicy Bypass -File scripts/nodes-setup.ps1",
+    "p0:spike": "node scripts/p0-spike.mjs"
+  },
+  "dependencies": {
+    "@ckb-ccc/core": "1.25.0"
+  }
+}

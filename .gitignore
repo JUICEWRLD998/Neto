@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Local secrets & node data (NEVER commit private keys or fnn stores)
+.env
+.env.*
+!.env.example
+.fnn/
+.neto-nodes/
+bin/
+*.key
+store/
+ckb/key
+
+# Build outputs
+dist/
+build/
+.vercel/
+
+# Internal planning & scratch notes
+BRIEF.md
+PICK.md
+PLAN.md
+JUDGE.md
+*.log
+.DS_Store
+Thumbs.db
