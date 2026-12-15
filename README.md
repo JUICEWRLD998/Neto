@@ -20,10 +20,21 @@ All core protocol mechanics are verified live on **CKB Pudge Testnet** (full JSO
 | Damaged Load `cancel_invoice` Unlock | **174ms** full unlock back to Shipper | `status = Failed` (funds returned) |
 | FMCSA 49 CFR 371.3 POD Receipt Cell (CKB L1) | Committed & read back from Pudge RPC (`SHA256(R) == H` valid) | [`0xd30bda9b...fba0a57`](https://pudge.explorer.nervos.org/transaction/0xd30bda9b1d0b05ef303fb51757183d87a4253f517e5ed96c06f491943fba0a57) |
 
-## Reproducing P0 Locally
+## Running Locally
+
+### 1. Start the Web App & Settlement API (P1 Walking Skeleton)
 
 ```powershell
 pnpm install
+pnpm dev:server   # Fastify API + SQLite + SSE on http://127.0.0.1:4000
+pnpm dev:client   # React + Tailwind v4 + Vite UI on http://127.0.0.1:5173
+```
+
+Open `http://127.0.0.1:5173/live` for the 4-party synchronized dispatch console, `/loads/NT-4091` for individual role mobile views, and `/receipts` for client-side Web Crypto `SHA256(R) == H` POD receipt verification.
+
+### 2. Reproduce the P0 Pudge Testnet Proof (`fnn v0.10.1`)
+
+```powershell
 pnpm p0:setup     # downloads fnn v0.10.1, creates wallets, starts 3 Pudge Testnet nodes
 pnpm p0:spike     # opens channels, runs full 3-hop Hold + Detention + CKB Cell proof
 ```
