@@ -1,19 +1,131 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root {
+  /* Achromatic Ledger Palette */
+  --ground: #f8f8f8;
+  --surface: #ffffff;
+  --raised: #eeeeee;
+  --border: #e6e6e6;
+  --rule: #f0f0f0;
+  --control: #d4d4d4;
+  --ink: #0a0a0a;
+  --muted: #666666;
+  --accent: #141414;
+  --data-hue: #1d5fbf;
+  --positive: #15803d;
+  --negative: #b91c1c;
+  --warning: #92400e;
+
+  /* Emil / Animate Exact Curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @layer base {
-  body {
-    font-family: var(--font-sans);
-    background-color: #fafafa;
-    color: #09090b;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior: none;
+    background-color: var(--ground);
   }
 
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--ground);
+    color: var(--ink);
+    font-optical-sizing: auto;
+    line-height: 1.5;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  button,
+  [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* Prevent iOS Safari zoom on coarse-pointer inputs */
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.neto-press {
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.neto-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.neto-link-underline {
+  text-underline-position: from-font;
+  text-decoration-thickness: from-font;
+  text-decoration-skip-ink: auto;
+}
+
+@keyframes neto-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-3px);
+  }
+  88% {
+    transform: translateX(2px);
+  }
+}
+
+.animate-neto-shake {
+  animation: neto-shake 260ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neto-press:active:not(:disabled) {
+    transform: none;
+  }
+  .animate-neto-shake {
+    animation: none;
   }
 }
