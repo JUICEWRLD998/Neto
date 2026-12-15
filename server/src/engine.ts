@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import {
+  SimulatedCkbPodCellMinter,
+  type PodCellMinter,
+} from "./ckb/pod-cell.js";
 import { NetoDatabase } from "./db.js";
 import { ConsigneeVault } from "./domain/consignee-vault.js";
 import { DetentionMeter } from "./domain/detention-meter.js";
@@ -63,6 +67,7 @@ function loadP0Evidence(): P0EvidenceCell | null {
 
 export interface CoordinatorOptions {
   db?: NetoDatabase;
+  podCellMinter?: PodCellMinter;
   freeTimeSec?: number;
   detentionTickIntervalSec?: number;
   maxDetentionTicks?: number;
@@ -72,6 +77,7 @@ export interface CoordinatorOptions {
 export class NetoCoordinator {
   private db: NetoDatabase;
   private gateway: SettlementGateway;
+  private minter: PodCellMinter;
   private vault = new ConsigneeVault();
   private meter = new DetentionMeter();
   private loads = new Map<string, LoadRecord>();
@@ -88,6 +94,7 @@ export class NetoCoordinator {
   constructor(gateway: SettlementGateway, options: CoordinatorOptions = {}) {
     this.gateway = gateway;
     this.db = options.db ?? new NetoDatabase();
+    this.minter = options.podCellMinter ?? new SimulatedCkbPodCellMinter();
     this.p0Evidence = loadP0Evidence();
     this.freeTimeSec = options.freeTimeSec ?? 5;
     this.detentionTickIntervalSec = options.detentionTickIntervalSec ?? 2;
@@ -522,37 +529,77 @@ export class NetoCoordinator {
     const settled = await this.gateway.settleHoldInvoice(load.paymentHash, preimageR);
 
     this.channels = settled.channels;
+    const settledAt = new Date().toISOString();
     load.preimageRevealed = preimageR;
     load.settleElapsedMs = settled.settleElapsedMs;
     load.status = "SETTLED";
-    load.updatedAt = new Date().toISOString();
+    load.updatedAt = settledAt;
 
-    const p0Tx =
-      this.p0Evidence?.ckbPodReceiptCell?.txHash ??
-      "0xd30bda9b1d0b05ef303fb51757183d87a4253f517e5ed96c06f491943fba0a57";
-    const receiptTx = `0x${crypto.createHash("sha256").update(`${load.id}:${preimageR}`).digest("hex")}`;
-    load.ckbReceiptTxHash = receiptTx;
-    load.ckbExplorerUrl = `https://pudge.explorer.nervos.org/transaction/${p0Tx}`;
+    // Mint real FMCSA 49 CFR 371.3 POD Receipt Cell on CKB Pudge Testnet via @ckb-ccc/core
+    let minted;
+    try {
+      minted = await this.minter.mintPodReceiptCell({
+        loadId: load.id,
+        corridor: `${load.origin} -> ${load.destination}`,
+        paymentHash: load.paymentHash,
+        preimage: preimageR,
+        shipperPaidCkb: load.shipperTotalCkb,
+        brokerFeeCkb: load.brokerFeeCkb,
+        brokerFeeBps: load.brokerFeeBps,
+        carrierNetCkb: load.carrierNetCkb,
+        detentionTicks: load.detentionTicksCount,
+        detentionTotalCkb: load.detentionTotalCkb,
+        settledAt,
+      });
+    } catch (mintErr) {
+      // Never block completed Fiber settlement if CKB L1 RPC has a transient error
+      const fallback = new SimulatedCkbPodCellMinter();
+      minted = await fallback.mintPodReceiptCell({
+        loadId: load.id,
+        corridor: `${load.origin} -> ${load.destination}`,
+        paymentHash: load.paymentHash,
+        preimage: preimageR,
+        shipperPaidCkb: load.shipperTotalCkb,
+        brokerFeeCkb: load.brokerFeeCkb,
+        brokerFeeBps: load.brokerFeeBps,
+        carrierNetCkb: load.carrierNetCkb,
+        detentionTicks: load.detentionTicksCount,
+        detentionTotalCkb: load.detentionTotalCkb,
+        settledAt,
+      });
+      this.pushEvent(
+        load,
+        "system",
+        "info",
+        "CKB L1 receipt broadcast deferred",
+        `Fiber settlement succeeded; CKB L1 mint fell back due to RPC error: ${(mintErr as Error).message}`
+      );
+    }
+
+    load.ckbReceiptTxHash = minted.txHash;
+    load.ckbExplorerUrl = minted.explorerUrl;
     this.db.saveLoad(load);
 
     const receipt: PodReceipt = {
       id: `rcpt-${load.id}-${Date.now()}`,
       loadId: load.id,
-      corridor: `${load.origin} -> ${load.destination}`,
-      proto: "neto-fmcsa-371.3-v1",
+      corridor: minted.payload.corridor,
+      proto: minted.payload.proto,
       paymentHash: load.paymentHash,
       preimage: preimageR,
+      podHash: minted.payload.podHash,
       shipperPaidCkb: load.shipperTotalCkb,
       brokerFeeCkb: load.brokerFeeCkb,
       brokerFeeBps: load.brokerFeeBps,
       carrierNetCkb: load.carrierNetCkb,
       detentionTicks: load.detentionTicksCount,
       detentionTotalCkb: load.detentionTotalCkb,
-      txHash: receiptTx,
-      blockHash: null,
-      explorerUrl: load.ckbExplorerUrl,
-      settledAt: load.updatedAt,
-      source: this.gateway.mode === "LIVE_FIBER_TESTNET" ? "REAL_PUDGE_LIVE" : "SIMULATED_P1_STUB",
+      txHash: minted.txHash,
+      blockHash: minted.blockHash,
+      txStatus: minted.txStatus,
+      explorerUrl: minted.explorerUrl,
+      settledAt,
+      source: minted.source,
     };
     this.db.saveReceipt(receipt);
 
@@ -564,9 +611,80 @@ export class NetoCoordinator {
       `Detention halted. Carrier settled +${load.carrierNetCkb} CKB freight (+${load.detentionTotalCkb} CKB detention). Broker earned exact +${load.brokerFeeCkb} CKB (${(load.brokerFeeBps / 100).toFixed(1)}%). Shipper verified preimage R=${settled.preimageRevealedToShipper}.`
     );
 
+    this.pushEvent(
+      load,
+      "system",
+      "receipt",
+      minted.source === "REAL_PUDGE_LIVE"
+        ? `FMCSA 49 CFR 371.3 CKB Cell broadcast on Pudge (${minted.dataBytesLength}B)`
+        : "FMCSA 49 CFR 371.3 POD Receipt recorded (sandbox)",
+      `tx=${minted.txHash.slice(0, 18)}... · podHash=${minted.payload.podHash.slice(0, 14)}... · Verifiable in /receipts.`
+    );
+
     this.vault.clear(load.id);
     this.broadcast();
+
+    // Background watcher updates receipt & SSE stream once Pudge block commits
+    if (minted.source === "REAL_PUDGE_LIVE") {
+      void this.minter.waitForCommit(minted.txHash).then((committed) => {
+        if (!committed) return;
+        receipt.blockHash = committed.blockHash;
+        receipt.txStatus = "committed";
+        this.db.saveReceipt(receipt);
+        const current = this.loads.get(load.id);
+        if (current && current.ckbReceiptTxHash === minted.txHash) {
+          this.pushEvent(
+            current,
+            "system",
+            "receipt",
+            "CKB Pudge POD Receipt Cell COMMITTED on-chain",
+            `Confirmed in block ${committed.blockHash.slice(0, 16)}... · Independently readable via testnet.ckb.dev/rpc.`
+          );
+        }
+        this.broadcast();
+      });
+    }
+
     return load;
+  }
+
+  /**
+   * Non-custodial own-node handoff: Consignee releases secret R without Neto
+   * touching Carrier's fnn node, so Carrier runs `scripts/own-carrier-settle.mjs`.
+   */
+  releasePodKeyForOwnNode(loadId: string): {
+    loadId: string;
+    paymentHash: string;
+    preimage: string;
+    carrierNetCkb: number;
+    cliCommand: string;
+  } {
+    const load = this.getLoadOrThrow(loadId);
+    if (!isInFlightStatus(load.status) || !load.paymentHash) {
+      throw new Error(`Load ${loadId} must be in-flight to release POD key R (status=${load.status})`);
+    }
+    this.meter.stop(load.id);
+    const preimageR = this.vault.releaseSecret(load.id, load.paymentHash);
+    load.preimageRevealed = preimageR;
+    load.updatedAt = new Date().toISOString();
+    this.db.saveLoad(load);
+
+    this.pushEvent(
+      load,
+      "dock",
+      "info",
+      "POD Secret R released for Non-Custodial Carrier Node",
+      `Consignee handed preimage R directly to Carrier for own-node settle_invoice(H, R). Neto holds zero carrier signing keys.`
+    );
+    this.broadcast();
+
+    return {
+      loadId: load.id,
+      paymentHash: load.paymentHash,
+      preimage: preimageR,
+      carrierNetCkb: load.carrierNetCkb,
+      cliCommand: `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash ${load.paymentHash} --preimage ${preimageR}`,
+    };
   }
 
   async rejectDamagedLoad(loadId: string): Promise<LoadRecord> {

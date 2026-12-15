@@ -93,6 +93,7 @@ export interface PodReceipt {
   proto: string;
   paymentHash: string;
   preimage: string;
+  podHash?: string;
   shipperPaidCkb: number;
   brokerFeeCkb: number;
   brokerFeeBps: number;
@@ -101,6 +102,7 @@ export interface PodReceipt {
   detentionTotalCkb: number;
   txHash: string;
   blockHash: string | null;
+  txStatus?: "pending" | "proposed" | "committed" | "simulated";
   explorerUrl: string;
   settledAt: string;
   source: "REAL_PUDGE_P0_CELL" | "SIMULATED_P1_STUB" | "REAL_PUDGE_LIVE";

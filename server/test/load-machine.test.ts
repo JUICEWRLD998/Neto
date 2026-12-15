@@ -182,4 +182,21 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
 
     coord.shutdown();
   });
+
+  it("supports non-custodial own-node POD key release without hosted settle", async () => {
+    const gateway = new SandboxReplayGateway();
+    await gateway.init();
+    const coord = new NetoCoordinator(gateway, { db: makeTempDb() });
+    await coord.init();
+
+    const locked = await coord.dispatchAndLock("NT-4091");
+    const handoff = coord.releasePodKeyForOwnNode("NT-4091");
+
+    assert.equal(handoff.loadId, "NT-4091");
+    assert.equal(handoff.paymentHash, locked.paymentHash);
+    assert.equal(ConsigneeVault.verifyPreimage(handoff.paymentHash, handoff.preimage), true);
+    assert.match(handoff.cliCommand, /own-carrier-settle\.mjs/);
+
+    coord.shutdown();
+  });
 });
