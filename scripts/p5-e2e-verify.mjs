@@ -1,0 +1,200 @@
+/**
+ * Neto P5 Full Live Pudge Testnet E2E & Failure-Mode Verification Suite
+ *
+ * Exercises all four production paths against the live Neto API + 3 fnn v0.10.1 Pudge nodes:
+ *  1. Happy Path + Failure Mode 1 (Rogue Broker Theft Rejected) + Live Detention Ticks + Atomic POD + On-chain CKB Cell
+ *  2. Failure Mode 2 (Rejected / Damaged Cargo at Dock -> cancel_invoice instant unlock)
+ *  3. Failure Mode 3 (Insufficient Channel Liquidity -> HTTP 409 with exact shortfall CKB & zero state corruption)
+ *  4. Live Treasury & Off-Chain Channel Rebalance
+ *
+ * Writes verified evidence to evidence/p5-e2e-proof.json.
+ */
+import fs from "node:fs";
+import path from "node:path";
+
+const API = process.env.NETO_API_URL ?? "http://127.0.0.1:4000";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function req(method, route, body) {
+  const res = await fetch(`${API}${route}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json();
+  return { status: res.status, ok: res.ok, data: json };
+}
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(`ASSERTION FAILED: ${msg}`);
+}
+
+const proof = {
+  verifiedAt: new Date().toISOString(),
+  apiBase: API,
+  scenarios: {},
+};
+
+// 0. Health & Live Mode Check
+const health = await req("GET", "/api/health");
+assert(health.ok && health.data.engineMode === "LIVE_FIBER_TESTNET", `Expected LIVE_FIBER_TESTNET, got ${JSON.stringify(health.data)}`);
+console.log("[0/4] Health OK:", health.data.engineMode, `(${health.data.nodes.length} live fnn v0.10.1 nodes)`);
+
+// Cleanly settle/rebalance any leftover active holds before running clean suite
+await req("POST", "/api/channels/rebalance", {});
+
+// 1. Scenario A: Full Happy Path + Rogue Broker Rejection + Live Detention + Atomic POD + CKB Cell
+const createdA = await req("POST", "/api/loads", {
+  origin: "Dallas, TX",
+  destination: "Memphis, TN",
+  equipment: "53' Dry Van",
+  dockName: "MidSouth Distribution · Gate 7",
+  carrierNetCkb: 35,
+  brokerFeeBps: 600, // 6.0% dynamic hop fee!
+  freeTimeSec: 3,
+  detentionRateCkbPerTick: 0.5,
+  dispatchImmediately: true,
+});
+assert(createdA.ok, `Create+Dispatch failed: ${JSON.stringify(createdA.data)}`);
+const loadAId = createdA.data.load.id;
+assert(createdA.data.load.status === "LOCKED", "Expected LOCKED");
+console.log(`[1/4] Scenario A locked #${loadAId}: ${createdA.data.load.shipperTotalCkb} CKB (6.0% broker fee)`);
+
+// Failure Mode 1: Rogue Broker Attack
+const attack = await req("POST", `/api/loads/${loadAId}/attack-broker`, {});
+assert(attack.ok && attack.data.rejected === true, "Expected rogue broker claim rejection");
+console.log("      Failure Mode 1 (Rogue Broker): REJECTED by fnn ->", attack.data.error);
+
+// Dock check-in + live detention ticks
+const arrive = await req("POST", `/api/loads/${loadAId}/arrive-dock`, {});
+assert(arrive.ok && arrive.data.load.status === "AT_DOCK", "Expected AT_DOCK");
+console.log("      Checked in at dock; waiting 7.5s for free window + live keysend detention ticks...");
+await sleep(7500);
+
+const midState = await req("GET", "/api/state");
+const midLoadA = midState.data.loads.find((l) => l.id === loadAId);
+assert(midLoadA && midLoadA.detentionTicksCount >= 1, `Expected >=1 live detention tick, got ${midLoadA?.detentionTicksCount}`);
+console.log(`      Live Detention: ${midLoadA.detentionTicksCount} ticks (+${midLoadA.detentionTotalCkb} CKB, 0% broker skim)`);
+
+// Sign POD & settle atomically + mint CKB Cell
+const settledA = await req("POST", `/api/loads/${loadAId}/reveal-pod`, {
+  sealNumber: "SL-DAL-505",
+  reeferTempF: "Dry Spec OK",
+  inspectorName: "M. Reyes · Gate 7",
+});
+assert(settledA.ok && settledA.data.load.status === "SETTLED", `Expected SETTLED: ${JSON.stringify(settledA.data)}`);
+const cellTx = settledA.data.load.ckbReceiptTxHash;
+assert(cellTx && cellTx.startsWith("0x"), "Missing CKB POD Receipt Cell tx hash");
+console.log(`      Settled in ${settledA.data.load.settleElapsedMs}ms | CKB Cell: ${cellTx}`);
+
+// Wait up to 35s for Pudge Testnet cell to become retrievable & verified via RPC
+let verifiedCell = null;
+for (let i = 0; i < 12; i++) {
+  await sleep(3000);
+  const v = await req("GET", `/api/receipts/verify/${cellTx}`);
+  if (v.ok && v.data.sha256Valid) {
+    verifiedCell = v.data;
+    if (v.data.txStatus === "committed") break;
+  }
+}
+assert(verifiedCell && verifiedCell.sha256Valid, "Could not verify CKB POD Cell via Pudge RPC");
+console.log(`      RPC Verified: status=${verifiedCell.txStatus}, sha256Valid=${verifiedCell.sha256Valid}, seal=${verifiedCell.payload.sealNumber}`);
+
+proof.scenarios.happyPathAndRogueBroker = {
+  loadId: loadAId,
+  brokerFeeBps: 600,
+  rogueBrokerRejected: true,
+  rogueBrokerRpcError: attack.data.error,
+  detentionTicks: settledA.data.load.detentionTicksCount,
+  detentionTotalCkb: settledA.data.load.detentionTotalCkb,
+  settleElapsedMs: settledA.data.load.settleElapsedMs,
+  ckbReceiptTxHash: cellTx,
+  ckbTxStatus: verifiedCell.txStatus,
+  sha256Valid: verifiedCell.sha256Valid,
+  sealNumber: verifiedCell.payload.sealNumber,
+};
+
+// 2. Scenario B (Failure Mode 2): Rejected / Damaged Cargo -> cancel_invoice instant unlock
+const createdB = await req("POST", "/api/loads", {
+  origin: "Miami, FL",
+  destination: "Charlotte, NC",
+  equipment: "53' Reefer",
+  dockName: "Piedmont Fresh Hub · Bay 2",
+  carrierNetCkb: 25,
+  brokerFeeBps: 800,
+  freeTimeSec: 5,
+  dispatchImmediately: true,
+});
+assert(createdB.ok && createdB.data.load.status === "LOCKED", `Scenario B lock failed: ${JSON.stringify(createdB.data)}`);
+const loadBId = createdB.data.load.id;
+const rejectedB = await req("POST", `/api/loads/${loadBId}/reject-load`, {
+  reason: "Broken trailer seal SL-991",
+  inspectorName: "R. Chen · Bay 2",
+});
+assert(rejectedB.ok && rejectedB.data.load.status === "CANCELLED", `Scenario B cancel failed: ${JSON.stringify(rejectedB.data)}`);
+console.log(`[2/4] Failure Mode 2 (Rejected Cargo) OK: #${loadBId} unlocked in ${rejectedB.data.load.cancelElapsedMs}ms`);
+
+proof.scenarios.rejectedCargoCancelInvoice = {
+  loadId: loadBId,
+  status: rejectedB.data.load.status,
+  cancelElapsedMs: rejectedB.data.load.cancelElapsedMs,
+  shipperTotalUnlockedCkb: rejectedB.data.load.shipperTotalCkb,
+};
+
+// 3. Scenario C (Failure Mode 3): Insufficient Channel Liquidity -> structured 409 shortfall error
+// Channel capacity is ~400-500 CKB; lock a load first or request 295 CKB while a hold reduces available balance
+const holder = await req("POST", "/api/loads", {
+  origin: "Austin, TX",
+  destination: "Houston, TX",
+  equipment: "53' Dry Van",
+  carrierNetCkb: 120,
+  brokerFeeBps: 800,
+  dispatchImmediately: true,
+});
+let shortfallCheck = null;
+try {
+  const attempt = await req("POST", "/api/loads", {
+    origin: "Seattle, WA",
+    destination: "Phoenix, AZ",
+    equipment: "53' Reefer",
+    carrierNetCkb: 295,
+    brokerFeeBps: 800,
+    dispatchImmediately: true,
+  });
+  assert(attempt.status === 409 && attempt.data.code === "INSUFFICIENT_LIQUIDITY", `Expected 409 INSUFFICIENT_LIQUIDITY, got ${attempt.status} ${JSON.stringify(attempt.data)}`);
+  shortfallCheck = attempt.data;
+  console.log(`[3/4] Failure Mode 3 (Insufficient Liquidity) OK: HTTP 409 shortfall=${attempt.data.shortfallCkb} CKB on ${attempt.data.channelLabel}`);
+} finally {
+  if (holder.ok && holder.data.load?.id) {
+    await req("POST", `/api/loads/${holder.data.load.id}/reject-load`, {
+      reason: "Cleanup after liquidity test",
+    });
+  }
+}
+
+proof.scenarios.insufficientLiquidityGraceful = {
+  httpStatus: 409,
+  code: shortfallCheck.code,
+  channelLabel: shortfallCheck.channelLabel,
+  requiredCkb: shortfallCheck.requiredCkb,
+  availableCkb: shortfallCheck.availableCkb,
+  shortfallCkb: shortfallCheck.shortfallCkb,
+};
+
+// 4. Scenario D: Live Treasury & Off-Chain Channel Rebalance
+const rebal = await req("POST", "/api/channels/rebalance", {});
+assert(rebal.ok, `Rebalance failed: ${JSON.stringify(rebal.data)}`);
+const treasury = await req("GET", "/api/treasury?refresh=1");
+assert(treasury.ok && treasury.data.chain.tipBlockNumber > 0, `Treasury failed: ${JSON.stringify(treasury.data)}`);
+console.log(`[4/4] Treasury & Rebalance OK: Pudge tip #${treasury.data.chain.tipBlockNumber} | wallets=${treasury.data.chain.wallets.map((w) => `${w.role}:${w.onChainCkb}CKB`).join(", ")}`);
+
+proof.scenarios.treasuryAndRebalance = {
+  tipBlockNumber: treasury.data.chain.tipBlockNumber,
+  wallets: treasury.data.chain.wallets.map((w) => ({ role: w.role, onChainCkb: w.onChainCkb, address: w.address })),
+  channels: treasury.data.channels.map((c) => ({ label: c.label, localCkb: c.localCkb, remoteCkb: c.remoteCkb })),
+};
+
+const outPath = path.resolve("evidence/p5-e2e-proof.json");
+fs.mkdirSync(path.dirname(outPath), { recursive: true });
+fs.writeFileSync(outPath, JSON.stringify(proof, null, 2));
+console.log(`\nALL P5 LIVE PUDGE E2E & FAILURE-MODE CHECKS PASSED -> ${outPath}`);

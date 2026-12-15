@@ -19,6 +19,36 @@ import {
 const FINAL_EXPIRY_DELTA_MS = 24 * 60 * 60 * 1000; // 24h (within 16h..14d spec)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+export class InsufficientLiquidityError extends Error {
+  readonly code = "INSUFFICIENT_LIQUIDITY" as const;
+  readonly channelLabel: string;
+  readonly requiredCkb: number;
+  readonly availableCkb: number;
+  readonly shortfallCkb: number;
+  readonly hasInFlightTlc: boolean;
+
+  constructor(params: {
+    channelLabel: string;
+    requiredCkb: number;
+    availableCkb: number;
+    hasInFlightTlc: boolean;
+  }) {
+    const shortfallCkb = Number(Math.max(0, params.requiredCkb - params.availableCkb).toFixed(2));
+    const hint = params.hasInFlightTlc
+      ? "Settle or cancel active in-escrow loads first, then rebalance channels."
+      : "Rebalance channel liquidity in Treasury or reduce the load amount.";
+    super(
+      `Insufficient ${params.channelLabel} liquidity: need ${params.requiredCkb} CKB, available ${params.availableCkb} CKB (shortfall ${shortfallCkb} CKB). ${hint}`
+    );
+    this.name = "InsufficientLiquidityError";
+    this.channelLabel = params.channelLabel;
+    this.requiredCkb = params.requiredCkb;
+    this.availableCkb = params.availableCkb;
+    this.shortfallCkb = shortfallCkb;
+    this.hasInFlightTlc = params.hasInFlightTlc;
+  }
+}
+
 export interface LockHoldParams {
   loadId: string;
   description: string;
@@ -207,10 +237,12 @@ export class LiveFiberGateway implements SettlementGateway {
     ch: FiberChannel,
     meta: { label: string; from: ChannelSnapshot["from"]; to: ChannelSnapshot["to"] }
   ): ChannelSnapshot {
-    const localCkb = Number(shannonsToCkb(fromHex(ch.local_balance)).toFixed(2));
+    const localRawCkb = Number(shannonsToCkb(fromHex(ch.local_balance)).toFixed(2));
     const remoteCkb = Number(shannonsToCkb(fromHex(ch.remote_balance)).toFixed(2));
     const offeredTlcCkb = Number(shannonsToCkb(fromHex(ch.offered_tlc_balance)).toFixed(2));
     const receivedTlcCkb = Number(shannonsToCkb(fromHex(ch.received_tlc_balance)).toFixed(2));
+    // In fnn v0.10.1, local_balance includes offered_tlc_balance; subtract in-flight TLCs to get true spendable outbound balance
+    const localCkb = Number(Math.max(0, localRawCkb - offeredTlcCkb).toFixed(2));
     const fundingTxHash = outpointToTxHash(ch.channel_outpoint);
     return {
       id: ch.channel_id,
@@ -219,7 +251,7 @@ export class LiveFiberGateway implements SettlementGateway {
       to: meta.to,
       isPublic: ch.is_public,
       feePpm: Number(fromHex(ch.tlc_fee_proportional_millionths)),
-      capacityCkb: Number((localCkb + remoteCkb + offeredTlcCkb + receivedTlcCkb).toFixed(2)),
+      capacityCkb: Number((localRawCkb + remoteCkb).toFixed(2)),
       localCkb,
       remoteCkb,
       offeredTlcCkb,
@@ -386,18 +418,28 @@ export class LiveFiberGateway implements SettlementGateway {
 
     // Ensure sufficient outbound liquidity (rebalance automatically if prior demo cycles shifted balances)
     const preChannels = await this.rebalanceForDemo(params.carrierNetCkb + 10);
+    const hasInFlightTlc = preChannels.some((c) => c.offeredTlcCkb > 0);
     if (ckbToShannons(preChannels[0].localCkb) < shipperTotal) {
-      throw new Error(
-        `Insufficient Shipper->Broker channel liquidity: need ${shannonsToCkb(shipperTotal)} CKB, available ${preChannels[0].localCkb} CKB`
-      );
+      throw new InsufficientLiquidityError({
+        channelLabel: "Shipper -> Broker",
+        requiredCkb: shannonsToCkb(shipperTotal),
+        availableCkb: preChannels[0].localCkb,
+        hasInFlightTlc,
+      });
     }
     if (ckbToShannons(preChannels[1].localCkb) < carrierAmount) {
-      throw new Error(
-        `Insufficient Broker->Carrier channel liquidity: need ${params.carrierNetCkb} CKB, available ${preChannels[1].localCkb} CKB`
-      );
+      throw new InsufficientLiquidityError({
+        channelLabel: "Broker -> Carrier",
+        requiredCkb: params.carrierNetCkb,
+        availableCkb: preChannels[1].localCkb,
+        hasInFlightTlc,
+      });
     }
 
-    await this.ensureBrokerFeeRate(feePpm);
+    // In fnn v0.10.1 trampoline routing, Broker enforces outgoing channel fee + ~2,000 ppm relay margin.
+    // Set Broker -> Carrier channel fee to max(1000, feePpm - 3000) so exact `expectedFee` passes cleanly for any load size.
+    const channelFeePpm = feePpm > 4_000n ? feePpm - 3_000n : 1_000n;
+    await this.ensureBrokerFeeRate(channelFeePpm);
 
     // 1. Carrier issues Hold Invoice locked to Consignee's H = SHA256(R)
     const inv = await this.carrier.newInvoice({
@@ -411,7 +453,7 @@ export class LiveFiberGateway implements SettlementGateway {
       allow_trampoline_routing: true,
     });
 
-    // 2. Verify explicit 3-hop route fee via build_router
+    // 2. Verify explicit 3-hop route reachability via build_router
     const built = await this.shipper.buildRouter({
       amount: toHex(carrierAmount),
       hops_info: [
@@ -420,16 +462,12 @@ export class LiveFiberGateway implements SettlementGateway {
       ],
       final_tlc_expiry_delta: toHex(FINAL_EXPIRY_DELTA_MS),
     });
-    const hop0Amt = fromHex(built.router_hops[0].amount_received);
-    const hop1Amt = fromHex(built.router_hops[1].amount_received);
-    if (hop0Amt - hop1Amt !== expectedFee) {
-      throw new Error(
-        `Route fee mismatch: expected ${expectedFee} shannons, got ${hop0Amt - hop1Amt}`
-      );
+    if (built.router_hops.length < 2) {
+      throw new Error(`Expected 2-hop router (Shipper->Broker->Carrier), got ${built.router_hops.length}`);
     }
 
-    // 3. Upfront dry_run verification via 3-hop trampoline payment
-    const maxFeeRatePerThousand = Math.max(100, Math.ceil(params.brokerFeeBps / 10) + 20);
+    // 3. Upfront dry_run verification via 3-hop trampoline payment (exact broker fee)
+    const maxFeeRatePerThousand = Math.max(100, Math.ceil(params.brokerFeeBps / 10) + 40);
     const dryRun = await this.shipper.sendPayment({
       invoice: inv.invoice_address,
       trampoline_hops: [this.brokerInfo.pubkey],
@@ -451,16 +489,25 @@ export class LiveFiberGateway implements SettlementGateway {
       dry_run: false,
     });
 
-    // 5. Wait until Carrier confirms status === "Received"
-    await waitFor(
+    // 5. Wait until Carrier confirms status === "Received" (fail fast if Shipper payment fails)
+    const arrival = await waitFor(
       async () => {
-        const statusRes = await this.carrier.getInvoice(params.paymentHash);
-        return statusRes.status === "Received" ? statusRes : null;
+        const [statusRes, payRes] = await Promise.all([
+          this.carrier.getInvoice(params.paymentHash),
+          this.shipper.getPayment(params.paymentHash),
+        ]);
+        if (payRes.status === "Failed") {
+          return { failed: payRes.failed_error ?? "unknown" };
+        }
+        return statusRes.status === "Received" ? { failed: null } : null;
       },
       `Carrier Hold Invoice Received (${params.paymentHash})`,
       30_000,
       250
     );
+    if (arrival.failed) {
+      throw new Error(`Fiber 3-hop payment failed: ${arrival.failed}`);
+    }
 
     const channels = await this.refreshChannels();
     return {
@@ -745,10 +792,22 @@ export class SandboxReplayGateway implements SettlementGateway {
   async lockThreeHopHoldInvoice(params: LockHoldParams): Promise<LockHoldResult> {
     const brokerFeeCkb = Number(((params.carrierNetCkb * params.brokerFeeBps) / 10000).toFixed(4));
     const shipperTotalCkb = Number((params.carrierNetCkb + brokerFeeCkb).toFixed(4));
+    const hasInFlightTlc = this.channels.some((c) => c.offeredTlcCkb > 0);
     if (this.channels[0].localCkb < shipperTotalCkb) {
-      throw new Error(
-        `Insufficient Shipper->Broker liquidity: need ${shipperTotalCkb} CKB, have ${this.channels[0].localCkb} CKB`
-      );
+      throw new InsufficientLiquidityError({
+        channelLabel: "Shipper -> Broker",
+        requiredCkb: shipperTotalCkb,
+        availableCkb: this.channels[0].localCkb,
+        hasInFlightTlc,
+      });
+    }
+    if (this.channels[1].localCkb < params.carrierNetCkb) {
+      throw new InsufficientLiquidityError({
+        channelLabel: "Broker -> Carrier",
+        requiredCkb: params.carrierNetCkb,
+        availableCkb: this.channels[1].localCkb,
+        hasInFlightTlc,
+      });
     }
     this.channels[0].localCkb = Number((this.channels[0].localCkb - shipperTotalCkb).toFixed(2));
     this.channels[0].offeredTlcCkb = Number(

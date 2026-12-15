@@ -199,4 +199,36 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
 
     coord.shutdown();
   });
+
+  it("rejects insufficient channel liquidity cleanly with exact shortfall and zero state corruption", async () => {
+    const gateway = new SandboxReplayGateway();
+    await gateway.init();
+    const coord = new NetoCoordinator(gateway, { db: makeTempDb() });
+    await coord.init();
+
+    const oversized = coord.createLoad({
+      origin: "Seattle, WA",
+      destination: "Denver, CO",
+      equipment: "53' Reefer",
+      carrierNetCkb: 380, // 380 + 8% = 410.4 CKB > 400 CKB available
+      brokerFeeBps: 800,
+    });
+
+    await assert.rejects(
+      () => coord.dispatchAndLock(oversized.id),
+      (err: unknown) => {
+        const e = err as { code?: string; shortfallCkb?: number };
+        assert.equal(e.code, "INSUFFICIENT_LIQUIDITY");
+        assert.equal(e.shortfallCkb, 10.4);
+        return true;
+      }
+    );
+
+    const snap = coord.getSnapshot();
+    const stillDraft = snap.loads.find((l) => l.id === oversized.id);
+    assert.equal(stillDraft?.status, "DRAFT");
+    assert.equal(snap.channels[0].offeredTlcCkb, 0);
+
+    coord.shutdown();
+  });
 });

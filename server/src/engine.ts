@@ -330,6 +330,10 @@ export class NetoCoordinator {
 
     const { paymentHash } = this.vault.createSecret(load.id);
 
+    const beforeChannels = await this.gateway.refreshChannels();
+    const beforeShipperTlc = beforeChannels[0]?.offeredTlcCkb ?? 0;
+    const beforeBrokerTlc = beforeChannels[1]?.offeredTlcCkb ?? 0;
+
     const locked = await this.gateway.lockThreeHopHoldInvoice({
       loadId: load.id,
       description: `Neto Load #${load.id} | ${load.origin} -> ${load.destination} | 3-Hop Hold Escrow`,
@@ -338,13 +342,25 @@ export class NetoCoordinator {
       brokerFeeBps: load.brokerFeeBps,
     });
 
-    // Enforce zero-broker-custody TLC invariant directly on returned live channel balances
-    assertZeroBrokerCustody({
-      shipperOfferedTlcCkb: locked.channels[0].offeredTlcCkb,
-      brokerOfferedTlcCkb: locked.channels[1].offeredTlcCkb,
-      carrierNetCkb: load.carrierNetCkb,
-      brokerFeeCkb: locked.brokerFeeCkb,
-    });
+    // Enforce zero-broker-custody TLC invariant on the exact delta locked by THIS shipment
+    // (supports multiple concurrent loads in escrow simultaneously; auto-cancels if violated)
+    const shipperTlcDelta = Number(
+      (locked.channels[0].offeredTlcCkb - beforeShipperTlc).toFixed(4)
+    );
+    const brokerTlcDelta = Number(
+      (locked.channels[1].offeredTlcCkb - beforeBrokerTlc).toFixed(4)
+    );
+    try {
+      assertZeroBrokerCustody({
+        shipperOfferedTlcCkb: shipperTlcDelta,
+        brokerOfferedTlcCkb: brokerTlcDelta,
+        carrierNetCkb: load.carrierNetCkb,
+        brokerFeeCkb: locked.brokerFeeCkb,
+      });
+    } catch (err) {
+      await this.gateway.cancelHoldInvoice(paymentHash).catch(() => {});
+      throw err;
+    }
 
     this.channels = locked.channels;
     load.paymentHash = paymentHash;
