@@ -16,6 +16,11 @@ ckb/key
 dist/
 build/
 .vercel/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+server/data/
 
 # Internal planning & scratch notes
 BRIEF.md
