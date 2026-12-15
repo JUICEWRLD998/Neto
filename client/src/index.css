@@ -1,34 +1,43 @@
+/* Hallmark · genre: modern-minimal · theme: calm-dark-saas · nav: sidebar-app · footer: inline-single */
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Space Grotesk", "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 :root {
-  /* Optical Freight Telemetry Palette */
-  --ground: #050814;
-  --surface: #0b1124;
-  --surface-elevated: #111936;
-  --well: #070c1b;
-  --border: rgba(148, 163, 184, 0.16);
-  --border-bright: rgba(148, 163, 184, 0.28);
-  --ink: #f4f7ff;
-  --muted: #98a9cc;
+  /* Neutral Ramp — Calm Charcoal */
+  --bg-canvas: #090a0d;
+  --bg-sidebar: #0d0f14;
+  --bg-surface: #111319;
+  --bg-elevated: #171a22;
+  --bg-hover: #1d212b;
 
-  /* Semantic Multi-Spectrum Protocol Accents */
-  --cyan: #00e5ff;
-  --indigo: #6366f1;
-  --indigo-soft: #818cf8;
-  --amber: #ffb020;
-  --emerald: #00e599;
-  --crimson: #ff4d6d;
+  --border-subtle: #1e222d;
+  --border-default: #282d3b;
+  --border-strong: #363d4f;
 
-  /* Emil / Animate Exact Curves */
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --text-primary: #f3f4f6;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
+
+  /* Single Brand Accent — Refined Cobalt */
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --accent-soft: rgba(59, 130, 246, 0.12);
+  --accent-text: #93c5fd;
+
+  /* Quiet Semantic Statuses */
+  --status-success: #22c55e;
+  --status-success-text: #86efac;
+  --status-warning: #f59e0b;
+  --status-warning-text: #fcd34d;
+  --status-danger: #ef4444;
+  --status-danger-text: #fca5a5;
+
+  /* Motion Curves (better-ui) */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
 }
 
 @layer base {
@@ -36,29 +45,24 @@
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
     overscroll-behavior: none;
-    background-color: var(--ground);
+    overflow-x: clip;
+    background-color: var(--bg-canvas);
     color-scheme: dark;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: var(--ground);
-    color: var(--ink);
-    font-optical-sizing: auto;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    overflow-x: clip;
     line-height: 1.5;
-    background-image:
-      radial-gradient(ellipse 80% 50% at 15% -10%, rgba(0, 229, 255, 0.13), transparent 60%),
-      radial-gradient(ellipse 70% 45% at 88% 0%, rgba(99, 102, 241, 0.14), transparent 58%),
-      radial-gradient(ellipse 65% 40% at 55% 100%, rgba(0, 229, 153, 0.08), transparent 60%);
-    background-attachment: fixed;
   }
 
   h1,
   h2,
-  h3,
-  .font-display {
-    font-family: var(--font-display);
+  h3 {
     text-wrap: balance;
+    font-style: normal;
   }
 
   p {
@@ -78,7 +82,6 @@
     -webkit-touch-callout: none;
   }
 
-  /* Prevent iOS Safari zoom on coarse-pointer inputs */
   @media (pointer: coarse) {
     input,
     textarea,
@@ -88,130 +91,22 @@
   }
 }
 
-/* Subtle architectural optical-grid backdrop for hero / telemetry panels */
-.neto-grid-bg {
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
-  background-size: 40px 40px;
-}
-
-.neto-glass {
-  background: linear-gradient(180deg, rgba(16, 24, 48, 0.88) 0%, rgba(10, 16, 34, 0.92) 100%);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 12px 32px -12px rgba(2, 6, 23, 0.65);
-}
-
-.neto-glow-cyan {
-  box-shadow:
-    inset 0 1px 0 rgba(0, 229, 255, 0.2),
-    0 0 28px -8px rgba(0, 229, 255, 0.32);
-}
-
-.neto-glow-emerald {
-  box-shadow:
-    inset 0 1px 0 rgba(0, 229, 153, 0.22),
-    0 0 28px -8px rgba(0, 229, 153, 0.32);
-}
-
-.neto-glow-amber {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 176, 32, 0.24),
-    0 0 28px -8px rgba(255, 176, 32, 0.32);
-}
-
-.neto-glow-crimson {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 77, 109, 0.24),
-    0 0 28px -8px rgba(255, 77, 109, 0.34);
-}
-
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
 .neto-press {
-  transition:
-    transform 140ms var(--ease-out),
-    background-color 140ms ease,
-    border-color 140ms ease,
-    color 140ms ease,
-    box-shadow 180ms ease;
+  transition-property: transform, background-color, border-color, color;
+  transition-duration: 140ms;
+  transition-timing-function: var(--ease-out);
 }
 
 .neto-press:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.neto-link-underline {
-  text-underline-position: from-font;
-  text-decoration-thickness: from-font;
-  text-decoration-skip-ink: auto;
-}
-
-@keyframes neto-shake {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  20% {
-    transform: translateX(-5px);
-  }
-  45% {
-    transform: translateX(4px);
-  }
-  70% {
-    transform: translateX(-3px);
-  }
-  88% {
-    transform: translateX(2px);
-  }
-}
-
-.animate-neto-shake {
-  animation: neto-shake 280ms var(--ease-out);
-}
-
-@keyframes neto-dash {
-  to {
-    stroke-dashoffset: -48;
-  }
-}
-
-.animate-neto-dash {
-  animation: neto-dash 1.2s linear infinite;
-}
-
-@keyframes neto-pulse-ring {
-  0% {
-    transform: scale(0.92);
-    opacity: 0.75;
-  }
-  70% {
-    transform: scale(1.35);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.35);
-    opacity: 0;
-  }
-}
-
-.animate-neto-pulse {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: neto-pulse-ring 2s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+  transform: scale(0.96);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .neto-press:active:not(:disabled) {
     transform: none;
-  }
-  .animate-neto-shake,
-  .animate-neto-dash,
-  .animate-neto-pulse {
-    animation: none;
   }
 }

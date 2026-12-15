@@ -45,9 +45,7 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
       const res = await netoApi.rebalanceChannels();
       onSnapshot(res.state);
       await fetchTreasury(true);
-      setMessage(
-        "Off-chain Fiber keysend liquidity rebalance completed across Shipper, Broker, and Carrier channels."
-      );
+      setMessage("Channel liquidity rebalanced off-chain.");
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -60,20 +58,16 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
   const totalOnChain = (treasury?.chain.wallets ?? []).reduce((s, w) => s + w.onChainCkb, 0);
 
   return (
-    <div className="mx-auto max-w-[1280px] px-4 py-7 sm:px-6 space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mx-auto max-w-[1160px] px-4 py-8 sm:px-8 space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-display text-3xl font-bold tracking-[-0.03em] text-white">
-            Fiber Treasury &amp; Channel Liquidity
-          </h1>
-          <p className="mt-1 text-[15px] text-[#98A9CC]">
-            Live CKB Pudge Testnet L1 wallet balances, active{" "}
-            <code className="font-mono text-[13px] text-[#67F0FF]">fnn v0.10.1</code> channel
-            capacities, and off-chain keysend liquidity recycling.
+          <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[#F3F4F6]">Treasury</h1>
+          <p className="mt-1 text-[14px] text-[#9CA3AF]">
+            Live CKB Pudge balances and Fiber payment channels.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <Button
             variant="secondary"
             size="md"
@@ -81,121 +75,108 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
             onClick={() => void fetchTreasury(true)}
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-            Refresh Chain State
+            Refresh
           </Button>
           <Button size="md" disabled={rebalancing} onClick={() => void handleRebalance()}>
             <ArrowLeftRight className="h-4 w-4" />
-            {rebalancing ? "Rebalancing Channels…" : "Rebalance Channel Liquidity"}
+            {rebalancing ? "Rebalancing…" : "Rebalance channels"}
           </Button>
         </div>
       </div>
 
       {message && (
-        <div className="rounded-[10px] border border-[#00E599]/40 bg-[#00E599]/12 px-4 py-3 text-[13px] text-[#6BFFC8]">
+        <div className="rounded-[8px] border border-[#22C55E]/30 bg-[#22C55E]/10 px-4 py-3 text-[13px] text-[#86EFAC]">
           {message}
         </div>
       )}
       {error && (
-        <div className="rounded-[10px] border border-[#FF4D6D]/45 bg-[#FF4D6D]/14 px-4 py-3 text-[13px] text-[#FFB3C1]">
+        <div className="rounded-[8px] border border-[#EF4444]/30 bg-[#EF4444]/10 px-4 py-3 text-[13px] text-[#FCA5A5]">
           {error}
         </div>
       )}
 
-      {/* Live Chain Telemetry Cards */}
+      {/* Calm 3-stat strip */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 tabular-nums">
-        <div className="neto-glass relative overflow-hidden rounded-[12px] p-4">
-          <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#00E599] to-[#10B981]" />
-          <div className="text-[13px] font-medium text-[#98A9CC]">CKB Pudge Testnet Tip Height</div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#00E599]">
+        <div className="rounded-[10px] border border-[#1E222D] bg-[#111319] p-4">
+          <div className="text-[12px] text-[#9CA3AF]">CKB block height</div>
+          <div className="mt-1.5 text-xl font-semibold text-[#F3F4F6]">
             {treasury?.chain.tipBlockNumber
               ? `#${treasury.chain.tipBlockNumber.toLocaleString()}`
               : "Syncing…"}
           </div>
-          <div className="mt-1 font-mono text-[12px] text-[#98A9CC]">
-            {treasury?.chain.rpcEndpoint ?? "https://testnet.ckb.dev/rpc"}
-          </div>
+          <div className="mt-0.5 text-[12px] text-[#6B7280]">Pudge Testnet</div>
         </div>
 
-        <div className="neto-glass relative overflow-hidden rounded-[12px] p-4">
-          <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#00E5FF] to-[#38BDF8]" />
-          <div className="text-[13px] font-medium text-[#98A9CC]">Active Fiber Channel Capacity</div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#67F0FF]">
+        <div className="rounded-[10px] border border-[#1E222D] bg-[#111319] p-4">
+          <div className="text-[12px] text-[#9CA3AF]">Channel capacity</div>
+          <div className="mt-1.5 text-xl font-semibold text-[#F3F4F6]">
             {formatCkb(totalChannelCapacity)}
           </div>
-          <div className="mt-1 text-[13px] text-[#98A9CC]">
-            {channels.length} live v0.10.1 channels · 0 on-chain close fees
-          </div>
+          <div className="mt-0.5 text-[12px] text-[#6B7280]">{channels.length} active channels</div>
         </div>
 
-        <div className="neto-glass relative overflow-hidden rounded-[12px] p-4">
-          <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#6366F1] to-[#A855F7]" />
-          <div className="text-[13px] font-medium text-[#98A9CC]">On-Chain L1 Reserve Wallets</div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#C7D2FE]">
+        <div className="rounded-[10px] border border-[#1E222D] bg-[#111319] p-4">
+          <div className="text-[12px] text-[#9CA3AF]">L1 reserve wallets</div>
+          <div className="mt-1.5 text-xl font-semibold text-[#F3F4F6]">
             {totalOnChain > 0 ? formatCkb(totalOnChain) : "—"}
           </div>
-          <div className="mt-1 text-[13px] text-[#98A9CC]">
-            Funds channel opens &amp; FMCSA POD Receipt Cells
-          </div>
+          <div className="mt-0.5 text-[12px] text-[#6B7280]">3 participant accounts</div>
         </div>
       </div>
 
-      {/* Live Fiber Channels */}
+      {/* Active Channels */}
       <div className="space-y-3">
-        <h2 className="font-display text-base font-semibold text-white">Active Payment Channels</h2>
+        <h2 className="text-[14px] font-semibold text-[#F3F4F6]">Payment channels</h2>
         <ChannelStrip channels={channels} />
       </div>
 
-      {/* On-Chain L1 Wallets & Node Identities Table */}
+      {/* Participant Nodes & Wallets */}
       <Card className="overflow-hidden">
         <CardHeader className="flex items-center justify-between">
-          <h2 className="font-display text-base font-semibold text-white">
-            Participant Fiber Nodes &amp; L1 Pudge Wallets
-          </h2>
+          <h2 className="text-[14px] font-semibold text-[#F3F4F6]">Participant nodes</h2>
           <Badge variant={snapshot?.engineMode === "LIVE_FIBER_TESTNET" ? "settled" : "detention"}>
-            {snapshot?.engineMode === "LIVE_FIBER_TESTNET" ? "3 Live fnn Nodes" : "Replay Mode"}
+            {snapshot?.engineMode === "LIVE_FIBER_TESTNET" ? "3 live nodes" : "Replay"}
           </Badge>
         </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full border-collapse text-left text-[14px] tabular-nums">
+          <table className="w-full border-collapse text-left text-[13px] tabular-nums">
             <thead>
-              <tr className="border-b border-slate-400/15 bg-[#070C1B]/80 text-[13px] font-medium text-[#98A9CC]">
-                <th className="px-4 py-3">Participant</th>
-                <th className="px-4 py-3">Fiber Node Pubkey (v0.10.1)</th>
-                <th className="px-4 py-3">CKB Pudge L1 Address</th>
-                <th className="px-4 py-3 text-right">L1 Balance</th>
+              <tr className="border-b border-[#1E222D] bg-[#171A22] text-[#9CA3AF]">
+                <th className="px-5 py-3 font-medium">Participant</th>
+                <th className="px-5 py-3 font-medium">Node pubkey</th>
+                <th className="px-5 py-3 font-medium">CKB L1 address</th>
+                <th className="px-5 py-3 text-right font-medium">L1 balance</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-400/12">
+            <tbody className="divide-y divide-[#1E222D]">
               {(snapshot?.nodes ?? []).map((node) => {
                 const wallet = treasury?.chain.wallets.find((w) => w.role === node.role);
                 return (
-                  <tr key={node.role} className="hover:bg-slate-400/5 transition-colors">
-                    <td className="px-4 py-3.5">
-                      <div className="font-semibold text-white">{node.name}</div>
-                      <div className="text-[13px] text-[#98A9CC] capitalize">
-                        {node.role} · {node.nodeName}
-                      </div>
+                  <tr key={node.role} className="hover:bg-[#171A22]/60 transition-colors">
+                    <td className="px-5 py-3.5">
+                      <div className="font-medium text-[#F3F4F6]">{node.name}</div>
+                      <div className="text-[12px] text-[#6B7280] capitalize">{node.role}</div>
                     </td>
-                    <td className="px-4 py-3.5 font-mono text-[13px] text-[#E6EEFF]" title={node.pubkey}>
-                      {shortHash(node.pubkey, 14, 10)}
+                    <td className="px-5 py-3.5 font-mono text-[12px] text-[#9CA3AF]" title={node.pubkey}>
+                      <code>{shortHash(node.pubkey, 12, 8)}</code>
                     </td>
-                    <td className="px-4 py-3.5 font-mono text-[13px]">
+                    <td className="px-5 py-3.5 font-mono text-[12px]">
                       {wallet ? (
                         <a
                           href={wallet.explorerUrl}
                           target="_blank"
                           rel="noreferrer"
                           title={wallet.address}
-                          className="inline-flex items-center gap-1.5 text-[#67F0FF] hover:underline"
+                          className="inline-flex items-center gap-1.5 text-[#93C5FD] hover:underline"
                         >
-                          {shortHash(wallet.address, 14, 10)}
-                          <ExternalLink className="h-3.5 w-3.5" />
+                          <code>{shortHash(wallet.address, 12, 8)}</code>
+                          <ExternalLink className="h-3 w-3" />
                         </a>
                       ) : (
-                        <span className="text-[#98A9CC]">—</span>
+                        <span className="text-[#6B7280]">—</span>
                       )}
                     </td>
-                    <td className="px-4 py-3.5 text-right font-semibold text-[#00E599]">
+                    <td className="px-5 py-3.5 text-right font-medium text-[#F3F4F6]">
                       {wallet ? formatCkb(wallet.onChainCkb) : "—"}
                     </td>
                   </tr>

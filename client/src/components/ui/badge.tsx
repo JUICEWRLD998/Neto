@@ -3,16 +3,16 @@ import type { HTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[12px] font-medium tracking-tight",
+  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[12px] font-medium",
   {
     variants: {
       variant: {
-        neutral: "border-slate-400/20 bg-slate-800/70 text-[#B8C7E6]",
-        held: "border-[#00E5FF]/40 bg-[#00E5FF]/12 text-[#67F0FF]",
-        detention: "border-[#FFB020]/45 bg-[#FFB020]/15 text-[#FFD173]",
-        settled: "border-[#00E599]/45 bg-[#00E599]/14 text-[#6BFFC8]",
-        rejected: "border-[#FF4D6D]/45 bg-[#FF4D6D]/14 text-[#FF94A8]",
-        dark: "border-[#818CF8]/45 bg-[#6366F1]/18 text-[#C7D2FE]",
+        neutral: "border-[#282D3B] bg-[#171A22] text-[#9CA3AF]",
+        held: "border-[#3B82F6]/30 bg-[#3B82F6]/10 text-[#93C5FD]",
+        detention: "border-[#F59E0B]/30 bg-[#F59E0B]/10 text-[#FCD34D]",
+        settled: "border-[#22C55E]/30 bg-[#22C55E]/10 text-[#86EFAC]",
+        rejected: "border-[#EF4444]/30 bg-[#EF4444]/10 text-[#FCA5A5]",
+        dark: "border-[#282D3B] bg-[#171A22] text-[#F3F4F6]",
       },
     },
     defaultVariants: {
