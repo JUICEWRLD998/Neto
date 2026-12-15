@@ -227,8 +227,18 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
       </div>
 
       {actionError && (
-        <div className="rounded-[8px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-[13px] text-[var(--status-danger-text)]">
-          {actionError}
+        <div className="flex flex-col gap-3 rounded-[8px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-[13px] text-[var(--status-danger-text)] sm:flex-row sm:items-center sm:justify-between">
+          <span>{actionError}</span>
+          {actionError.toLowerCase().includes("liquidity") && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busyAction !== null}
+              onClick={() => runAction("rebalance", () => netoApi.rebalanceChannels())}
+            >
+              Rebalance channels
+            </Button>
+          )}
         </div>
       )}
 

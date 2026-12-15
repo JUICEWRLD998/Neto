@@ -1,0 +1,70 @@
+{
+  "verifiedAt": "2026-12-15T16:29:17.469Z",
+  "apiBase": "http://127.0.0.1:4000",
+  "scenarios": {
+    "happyPathAndRogueBroker": {
+      "loadId": "NT-4907",
+      "brokerFeeBps": 600,
+      "rogueBrokerRejected": true,
+      "rogueBrokerRpcError": "Fiber RPC [settle_invoice] (-32000): Invoice not found | Fiber RPC [settle_invoice] (-32000): Hash mismatch",
+      "detentionTicks": 3,
+      "detentionTotalCkb": 1.5,
+      "settleElapsedMs": 122,
+      "ckbReceiptTxHash": "0xca72aa6a00fdf0c45a6c19711a46f8d99049d4fd7e82e38dbcfce09332dfff04",
+      "ckbTxStatus": "committed",
+      "sha256Valid": true,
+      "sealNumber": "SL-DAL-505"
+    },
+    "rejectedCargoCancelInvoice": {
+      "loadId": "NT-4582",
+      "status": "CANCELLED",
+      "cancelElapsedMs": 120,
+      "shipperTotalUnlockedCkb": 27
+    },
+    "insufficientLiquidityGraceful": {
+      "httpStatus": 409,
+      "code": "INSUFFICIENT_LIQUIDITY",
+      "channelLabel": "Shipper -> Broker",
+      "requiredCkb": 318.6,
+      "availableCkb": 195.6,
+      "shortfallCkb": 123
+    },
+    "treasuryAndRebalance": {
+      "tipBlockNumber": 23397020,
+      "wallets": [
+        {
+          "role": "shipper",
+          "onChainCkb": 9300,
+          "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvyrcmcyt44p05rkuz5t7gmng3dmwj2gmgvj3trd"
+        },
+        {
+          "role": "broker",
+          "onChainCkb": 9400,
+          "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq04flmw93j8vnectp7e4jzx323289h5yws5vtfja"
+        },
+        {
+          "role": "carrier",
+          "onChainCkb": 7472,
+          "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq2yzvty2x0v4924rpvae4h3te69ysmt92g4e53vx"
+        }
+      ],
+      "channels": [
+        {
+          "label": "Shipper -> Broker (Freight Hop 1)",
+          "localCkb": 195.6,
+          "remoteCkb": 204.4
+        },
+        {
+          "label": "Broker -> Carrier (7.7% Disclosed Hop)",
+          "localCkb": 205,
+          "remoteCkb": 195
+        },
+        {
+          "label": "Shipper -> Carrier (0% Detention Stream)",
+          "localCkb": 95.5,
+          "remoteCkb": 4.5
+        }
+      ]
+    }
+  }
+}

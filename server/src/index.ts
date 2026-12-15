@@ -3,7 +3,7 @@ import Fastify from "fastify";
 import { createPodCellMinter, verifyPodCellOnChain } from "./ckb/pod-cell.js";
 import { fetchChainTreasury } from "./ckb/treasury.js";
 import { NetoCoordinator } from "./engine.js";
-import { createSettlementGateway } from "./fiber/gateway.js";
+import { createSettlementGateway, InsufficientLiquidityError } from "./fiber/gateway.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -157,6 +157,17 @@ app.post<{
     }
     return { load, state: coordinator.getSnapshot() };
   } catch (err) {
+    if (err instanceof InsufficientLiquidityError) {
+      return reply.code(409).send({
+        error: err.message,
+        code: err.code,
+        channelLabel: err.channelLabel,
+        requiredCkb: err.requiredCkb,
+        availableCkb: err.availableCkb,
+        shortfallCkb: err.shortfallCkb,
+        hasInFlightTlc: err.hasInFlightTlc,
+      });
+    }
     return reply.code(400).send({ error: (err as Error).message });
   }
 });
@@ -166,6 +177,17 @@ app.post<{ Params: { id: string } }>("/api/loads/:id/dispatch", async (request, 
     const load = await coordinator.dispatchAndLock(request.params.id);
     return { load, state: coordinator.getSnapshot() };
   } catch (err) {
+    if (err instanceof InsufficientLiquidityError) {
+      return reply.code(409).send({
+        error: err.message,
+        code: err.code,
+        channelLabel: err.channelLabel,
+        requiredCkb: err.requiredCkb,
+        availableCkb: err.availableCkb,
+        shortfallCkb: err.shortfallCkb,
+        hasInFlightTlc: err.hasInFlightTlc,
+      });
+    }
     return reply.code(400).send({ error: (err as Error).message });
   }
 });
