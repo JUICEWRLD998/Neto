@@ -58,15 +58,26 @@ export function Layout({ children, snapshot, connected }: LayoutProps) {
           </div>
 
           <div className="flex items-center gap-2.5">
-            <div className="hidden items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs text-zinc-600 md:flex">
+            <div
+              className={cn(
+                "hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs md:flex",
+                snapshot?.engineMode === "LIVE_FIBER_TESTNET"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  : "border-amber-200 bg-amber-50 text-amber-900"
+              )}
+            >
               <Radio
                 className={cn(
                   "h-3 w-3",
-                  connected ? "text-emerald-600" : "text-amber-500"
+                  connected && snapshot?.engineMode === "LIVE_FIBER_TESTNET"
+                    ? "text-emerald-600"
+                    : "text-amber-600"
                 )}
               />
-              <span className="font-medium text-zinc-800">
-                {snapshot?.network ?? "CKB Pudge Testnet"}
+              <span className="font-medium">
+                {snapshot?.engineMode === "LIVE_FIBER_TESTNET"
+                  ? "Live Fiber v0.10.1 · Pudge"
+                  : "Sandbox Replay · Pudge"}
               </span>
             </div>
             <Link

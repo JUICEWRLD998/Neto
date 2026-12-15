@@ -7,7 +7,9 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
+    "smoke:testnet": "pnpm build && node scripts/smoke-testnet.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.1",

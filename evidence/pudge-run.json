@@ -1,0 +1,246 @@
+{
+  "project": "Neto",
+  "phase": "P2 Core Settlement Engine Live Integration Run",
+  "engineMode": "LIVE_FIBER_TESTNET",
+  "network": "CKB Pudge Testnet + Fiber v0.10.1",
+  "executedAt": "2026-12-15T11:34:45.464Z",
+  "nodes": [
+    {
+      "role": "shipper",
+      "name": "Meridian Cold Logistics",
+      "nodeName": "neto-shipper",
+      "version": "0.10.1",
+      "pubkey": "02c82ef45e5ab8071d3adf1138807c6dc7535b2e651f06b4f858b39a933ac8b88e"
+    },
+    {
+      "role": "broker",
+      "name": "Apex Freight Brokerage",
+      "nodeName": "neto-broker",
+      "version": "0.10.1",
+      "pubkey": "031c1468ed45c11edd03c2b50012296443427c8648f878eb7f3d6378fd80841b90"
+    },
+    {
+      "role": "carrier",
+      "name": "Kofi Haulage LLC",
+      "nodeName": "neto-carrier",
+      "version": "0.10.1",
+      "pubkey": "03e637bb746340b898acb51632ffa0782ca54a255da65ed04e0800fa0313cedbaa"
+    }
+  ],
+  "channelsBefore": [
+    {
+      "id": "0x077692963bc710d1aeb7b804e35a962f3ccafbecb3cbea9610e9e2ca2228decb",
+      "label": "Shipper -> Broker (Freight Hop 1)",
+      "from": "shipper",
+      "to": "broker",
+      "isPublic": true,
+      "feePpm": 1000,
+      "capacityCkb": 400,
+      "localCkb": 292,
+      "remoteCkb": 108,
+      "offeredTlcCkb": 0,
+      "receivedTlcCkb": 0,
+      "fundingTxHash": "0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a",
+      "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a"
+    },
+    {
+      "id": "0x8a388794a04973002a87e67219ae36b435dda836defcdf78f87ae47d50582ec3",
+      "label": "Broker -> Carrier (8.0% Disclosed Hop)",
+      "from": "broker",
+      "to": "carrier",
+      "isPublic": true,
+      "feePpm": 80000,
+      "capacityCkb": 400,
+      "localCkb": 300,
+      "remoteCkb": 100,
+      "offeredTlcCkb": 0,
+      "receivedTlcCkb": 0,
+      "fundingTxHash": "0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb040171264",
+      "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb040171264"
+    },
+    {
+      "id": "0x6e1b22e40ef45a391d5ba7fc3cda550d2b539160cb26ee58d66a3368bee35e0b",
+      "label": "Shipper -> Carrier (0% Detention Stream)",
+      "from": "shipper",
+      "to": "carrier",
+      "isPublic": false,
+      "feePpm": 1000,
+      "capacityCkb": 100,
+      "localCkb": 98.5,
+      "remoteCkb": 1.5,
+      "offeredTlcCkb": 0,
+      "receivedTlcCkb": 0,
+      "fundingTxHash": "0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f1",
+      "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f1"
+    }
+  ],
+  "channelsDuringHold": [
+    {
+      "id": "0x077692963bc710d1aeb7b804e35a962f3ccafbecb3cbea9610e9e2ca2228decb",
+      "label": "Shipper -> Broker (Freight Hop 1)",
+      "from": "shipper",
+      "to": "broker",
+      "isPublic": true,
+      "feePpm": 1000,
+      "capacityCkb": 508,
+      "localCkb": 292,
+      "remoteCkb": 108,
+      "offeredTlcCkb": 108,
+      "receivedTlcCkb": 0,
+      "fundingTxHash": "0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a",
+      "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a"
+    },
+    {
+      "id": "0x8a388794a04973002a87e67219ae36b435dda836defcdf78f87ae47d50582ec3",
+      "label": "Broker -> Carrier (8.0% Disclosed Hop)",
+      "from": "broker",
+      "to": "carrier",
+      "isPublic": true,
+      "feePpm": 80000,
+      "capacityCkb": 500,
+      "localCkb": 300,
+      "remoteCkb": 100,
+      "offeredTlcCkb": 100,
+      "receivedTlcCkb": 0,
+      "fundingTxHash": "0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb040171264",
+      "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb040171264"
+    },
+    {
+      "id": "0x6e1b22e40ef45a391d5ba7fc3cda550d2b539160cb26ee58d66a3368bee35e0b",
+      "label": "Shipper -> Carrier (0% Detention Stream)",
+      "from": "shipper",
+      "to": "carrier",
+      "isPublic": false,
+      "feePpm": 1000,
+      "capacityCkb": 100,
+      "localCkb": 98.5,
+      "remoteCkb": 1.5,
+      "offeredTlcCkb": 0,
+      "receivedTlcCkb": 0,
+      "fundingTxHash": "0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f1",
+      "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f1"
+    }
+  ],
+  "channelsAfter": [
+    {
+      "id": "0x077692963bc710d1aeb7b804e35a962f3ccafbecb3cbea9610e9e2ca2228decb",
+      "label": "Shipper -> Broker (Freight Hop 1)",
+      "from": "shipper",
+      "to": "broker",
+      "isPublic": true,
+      "feePpm": 1000,
+      "capacityCkb": 400,
+      "localCkb": 184,
+      "remoteCkb": 216,
+      "offeredTlcCkb": 0,
+      "receivedTlcCkb": 0,
+      "fundingTxHash": "0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a",
+      "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0x936fa4d1df4f4a70a3ffdfc3728cabfa2941b8a654883ca92b7641314ab3720a"
+    },
+    {
+      "id": "0x8a388794a04973002a87e67219ae36b435dda836defcdf78f87ae47d50582ec3",
+      "label": "Broker -> Carrier (8.0% Disclosed Hop)",
+      "from": "broker",
+      "to": "carrier",
+      "isPublic": true,
+      "feePpm": 80000,
+      "capacityCkb": 400,
+      "localCkb": 200,
+      "remoteCkb": 200,
+      "offeredTlcCkb": 0,
+      "receivedTlcCkb": 0,
+      "fundingTxHash": "0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb040171264",
+      "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0xf7ac550febec8d360b36efc6c748a3c0cc8fdc53d3c075c7a5945fb040171264"
+    },
+    {
+      "id": "0x6e1b22e40ef45a391d5ba7fc3cda550d2b539160cb26ee58d66a3368bee35e0b",
+      "label": "Shipper -> Carrier (0% Detention Stream)",
+      "from": "shipper",
+      "to": "carrier",
+      "isPublic": false,
+      "feePpm": 1000,
+      "capacityCkb": 100,
+      "localCkb": 97,
+      "remoteCkb": 3,
+      "offeredTlcCkb": 0,
+      "receivedTlcCkb": 0,
+      "fundingTxHash": "0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f1",
+      "explorerUrl": "https://pudge.explorer.nervos.org/transaction/0xd84f411f1a5cefa8f33b7f18dabceac825d3cc4f73df3e9dac073653796d01f1"
+    }
+  ],
+  "settledLoad": {
+    "id": "NT-4091",
+    "corridor": "Chicago, IL -> Atlanta, GA",
+    "paymentHash": "0x86cec57e74d86431aea7e42d896f52a8db30375cecbe53c323a1918eb15be42b",
+    "preimageRevealed": "0x8ef5c8aa1bdb912ee6e227be929e08a9810fe3073bda2246beae04d6b9862fbd",
+    "settleElapsedMs": 110,
+    "shipperDeltaCkb": -108,
+    "brokerNetDeltaCkb": 8,
+    "carrierFreightDeltaCkb": 100,
+    "carrierDetentionDeltaCkb": 1.5,
+    "detentionTicks": [
+      {
+        "id": "tick-NT-4091-1",
+        "loadId": "NT-4091",
+        "tickNumber": 1,
+        "amountCkb": 0.5,
+        "amountUsdEq": 7.5,
+        "brokerFeeCkb": 0,
+        "elapsedMs": 216,
+        "paymentHash": "0xe3136166c9c321468353e98086cf0e5526c122e8f17b22b8398d0cd5df9922a1",
+        "customRecords": {
+          "0x1": "0x4e542d34303931",
+          "0x2": "0x646574656e74696f6e2d6d696e2d31",
+          "0x3": "0x323032362d31322d31355431313a33343a34302e3938305a"
+        },
+        "timestamp": "2026-12-15T11:34:40.980Z",
+        "mode": "LIVE_TESTNET"
+      },
+      {
+        "id": "tick-NT-4091-2",
+        "loadId": "NT-4091",
+        "tickNumber": 2,
+        "amountCkb": 0.5,
+        "amountUsdEq": 7.5,
+        "brokerFeeCkb": 0,
+        "elapsedMs": 241,
+        "paymentHash": "0x2a147db9b0e05a2f52c245edabb9a63e804064d1e0a4113f0c3d8b060527c457",
+        "customRecords": {
+          "0x1": "0x4e542d34303931",
+          "0x2": "0x646574656e74696f6e2d6d696e2d32",
+          "0x3": "0x323032362d31322d31355431313a33343a34322e3732325a"
+        },
+        "timestamp": "2026-12-15T11:34:42.722Z",
+        "mode": "LIVE_TESTNET"
+      },
+      {
+        "id": "tick-NT-4091-3",
+        "loadId": "NT-4091",
+        "tickNumber": 3,
+        "amountCkb": 0.5,
+        "amountUsdEq": 7.5,
+        "brokerFeeCkb": 0,
+        "elapsedMs": 224,
+        "paymentHash": "0x3b1c2e2b15f0a45b1a89f6229f7e1a20e7dfba58eee2fdeb92432859ab0b8874",
+        "customRecords": {
+          "0x1": "0x4e542d34303931",
+          "0x2": "0x646574656e74696f6e2d6d696e2d33",
+          "0x3": "0x323032362d31322d31355431313a33343a34342e3233365a"
+        },
+        "timestamp": "2026-12-15T11:34:44.236Z",
+        "mode": "LIVE_TESTNET"
+      }
+    ]
+  },
+  "rogueBrokerAttack": {
+    "rejected": true,
+    "brokerRpcError": "Fiber RPC [settle_invoice] (-32000): Invoice not found",
+    "forgedPreimageError": "Fiber RPC [settle_invoice] (-32000): Hash mismatch",
+    "invoiceStillReceived": true
+  },
+  "damagedLoadCancel": {
+    "loadId": "NT-4419",
+    "status": "CANCELLED",
+    "cancelElapsedMs": 118
+  }
+}
