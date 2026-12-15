@@ -38,11 +38,11 @@ export function ChannelStrip({ channels, loadStatus, compact = false }: ChannelS
         return (
           <div
             key={ch.id}
-            className="rounded-[8px] border border-[#1E222D] bg-[#111319] p-4"
+            className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="truncate text-[13px] font-medium text-[#F3F4F6]">
+                <div className="truncate text-[13px] font-medium text-[var(--text-primary)]">
                   {ch.label}
                 </div>
                 <a
@@ -50,40 +50,32 @@ export function ChannelStrip({ channels, loadStatus, compact = false }: ChannelS
                   target="_blank"
                   rel="noreferrer"
                   title={ch.fundingTxHash}
-                  className="mt-0.5 inline-flex items-center gap-1 font-mono text-[12px] text-[#6B7280] hover:text-[#93C5FD]"
+                  className="mt-0.5 inline-flex items-center gap-1 font-mono text-[12px] text-[var(--text-muted)] hover:text-[var(--accent-text)]"
                 >
                   <code>{shortHash(ch.fundingTxHash, 8, 6)}</code>
                   <ExternalLink className="h-3 w-3" />
                 </a>
               </div>
-              <Badge
-                variant={
-                  isDetentionActive
-                    ? "detention"
-                    : isHeld
-                    ? "held"
-                    : "neutral"
-                }
-              >
+              <Badge variant={isDetentionActive ? "detention" : isHeld ? "held" : "neutral"}>
                 {badgeLabel}
               </Badge>
             </div>
 
-            <div className="relative mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#1E222D]">
+            <div className="relative mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bar-track)]">
               <motion.div
-                className="absolute inset-y-0 left-0 w-full origin-left bg-[#4B5563]"
+                className="absolute inset-y-0 left-0 w-full origin-left bg-[var(--bar-avail)]"
                 animate={{ transform: `scaleX(${localRatio})` }}
                 transition={{ duration: reduceMotion ? 0 : 0.22, ease: EASE_OUT }}
               />
               <motion.div
-                className="absolute inset-y-0 left-0 w-full origin-left bg-[#3B82F6]"
+                className="absolute inset-y-0 left-0 w-full origin-left bg-[var(--accent)]"
                 animate={{
                   transform: `translateX(${localRatio * 100}%) scaleX(${tlcRatio})`,
                 }}
                 transition={{ duration: reduceMotion ? 0 : 0.22, ease: EASE_OUT }}
               />
               <motion.div
-                className="absolute inset-y-0 left-0 w-full origin-left bg-[#22C55E]"
+                className="absolute inset-y-0 left-0 w-full origin-left bg-[var(--status-success)]"
                 animate={{
                   transform: `translateX(${(localRatio + tlcRatio) * 100}%) scaleX(${remoteRatio})`,
                 }}
@@ -91,18 +83,23 @@ export function ChannelStrip({ channels, loadStatus, compact = false }: ChannelS
               />
             </div>
 
-            <div className="mt-2.5 flex items-center justify-between gap-2 text-[12px] text-[#9CA3AF] tabular-nums whitespace-nowrap">
+            <div className="mt-2.5 flex items-center justify-between gap-2 text-[12px] text-[var(--text-secondary)] tabular-nums whitespace-nowrap">
               <span>
-                Avail <strong className="font-medium text-[#F3F4F6]">{formatCkb(ch.localCkb)}</strong>
+                Avail{" "}
+                <strong className="font-medium text-[var(--text-primary)]">
+                  {formatCkb(ch.localCkb)}
+                </strong>
               </span>
               {isHeld && (
-                <span className="font-medium text-[#93C5FD]">
+                <span className="font-medium text-[var(--accent-text)]">
                   Held {formatCkb(ch.offeredTlcCkb)}
                 </span>
               )}
               <span>
                 Settled{" "}
-                <strong className="font-medium text-[#86EFAC]">{formatCkb(ch.remoteCkb)}</strong>
+                <strong className="font-medium text-[var(--status-success-text)]">
+                  {formatCkb(ch.remoteCkb)}
+                </strong>
               </span>
             </div>
           </div>

@@ -138,8 +138,10 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
   return (
     <div className="mx-auto max-w-[1160px] px-4 py-8 sm:px-8 space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[#F3F4F6]">Receipts</h1>
-        <p className="mt-1 text-[14px] text-[#9CA3AF]">
+        <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
+          Receipts
+        </h1>
+        <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
           On-chain CKB proof-of-delivery cells and FMCSA 49 CFR § 371.3 records.
         </p>
       </div>
@@ -147,7 +149,9 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
       {/* RPC Lookup */}
       <Card>
         <CardHeader>
-          <h2 className="text-[14px] font-semibold text-[#F3F4F6]">Verify CKB transaction</h2>
+          <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
+            Verify CKB transaction
+          </h2>
         </CardHeader>
         <CardContent className="space-y-4">
           <form
@@ -165,7 +169,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              className="flex-1 rounded-[6px] border border-[#282D3B] bg-[#171A22] px-3 py-2 font-mono text-[13px] text-[#F3F4F6] placeholder:text-[#6B7280] focus:border-[#3B82F6] focus:outline-none"
+              className="flex-1 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
             />
             <Button type="submit" disabled={inspecting || !txInput.trim()}>
               {inspecting ? (
@@ -178,14 +182,14 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
           </form>
 
           {inspectError && (
-            <div className="flex items-center gap-2 rounded-[6px] border border-[#EF4444]/30 bg-[#EF4444]/10 px-3.5 py-2.5 text-[13px] text-[#FCA5A5]">
+            <div className="flex items-center gap-2 rounded-[6px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-[13px] text-[var(--status-danger-text)]">
               <XCircle className="h-4 w-4 shrink-0" />
               {inspectError}
             </div>
           )}
 
           {onChainResult && (
-            <div className="rounded-[8px] border border-[#22C55E]/30 bg-[#22C55E]/5 p-4 space-y-3 text-[13px]">
+            <div className="rounded-[8px] border border-[var(--status-success-border)] bg-[var(--status-success-bg)]/50 p-4 space-y-3 text-[13px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="settled">
@@ -200,7 +204,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
                   href={onChainResult.cell.explorerUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-[12px] text-[#93C5FD] hover:underline"
+                  className="inline-flex items-center gap-1 text-[12px] text-[var(--accent-text)] hover:underline"
                 >
                   Open explorer
                   <ExternalLink className="h-3 w-3" />
@@ -208,48 +212,48 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
               </div>
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div className="rounded-[6px] border border-[#1E222D] bg-[#111319] p-3.5 space-y-1.5 tabular-nums">
-                  <div className="font-medium text-[#F3F4F6]">
+                <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-1.5 tabular-nums">
+                  <div className="font-medium text-[var(--text-primary)]">
                     Load #{onChainResult.cell.payload.loadId} · {onChainResult.cell.payload.corridor}
                   </div>
-                  <div className="flex justify-between text-[#9CA3AF]">
+                  <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>Shipper paid</span>
-                    <span className="text-[#F3F4F6]">
+                    <span className="text-[var(--text-primary)]">
                       {formatCkb(onChainResult.cell.payload.shipperPaidCkb)}
                     </span>
                   </div>
-                  <div className="flex justify-between text-[#9CA3AF]">
+                  <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>Broker fee</span>
-                    <span className="text-[#F3F4F6]">
+                    <span className="text-[var(--text-primary)]">
                       {formatCkb(onChainResult.cell.payload.brokerFeeCkb)}
                     </span>
                   </div>
-                  <div className="flex justify-between text-[#9CA3AF]">
+                  <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>Carrier net + detention</span>
-                    <span className="text-[#86EFAC]">
+                    <span className="text-[var(--status-success-text)]">
                       {formatCkb(onChainResult.cell.payload.carrierNetCkb)} +{" "}
                       {formatCkb(onChainResult.cell.payload.detentionTotalCkb)}
                     </span>
                   </div>
                 </div>
 
-                <div className="rounded-[6px] border border-[#1E222D] bg-[#111319] p-3.5 space-y-1.5 text-[12px]">
-                  <div className="font-medium text-[#F3F4F6]">On-chain cell</div>
-                  <div className="flex justify-between text-[#9CA3AF]">
+                <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-1.5 text-[12px]">
+                  <div className="font-medium text-[var(--text-primary)]">On-chain cell</div>
+                  <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>Capacity</span>
-                    <span className="text-[#F3F4F6]">
+                    <span className="text-[var(--text-primary)]">
                       {onChainResult.cell.capacityCkb.toFixed(2)} CKB
                     </span>
                   </div>
-                  <div className="flex justify-between text-[#9CA3AF]">
+                  <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>Hash H</span>
-                    <code className="font-mono text-[#F3F4F6]">
+                    <code className="font-mono text-[var(--text-primary)]">
                       {shortHash(onChainResult.cell.payload.paymentHash, 10, 6)}
                     </code>
                   </div>
-                  <div className="flex justify-between text-[#9CA3AF]">
+                  <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>SHA256(R)</span>
-                    <code className="font-mono text-[#86EFAC]">
+                    <code className="font-mono text-[var(--status-success-text)]">
                       {shortHash(onChainResult.cell.recomputedHash, 10, 6)}
                     </code>
                   </div>
@@ -270,10 +274,10 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
             <Card key={r.id}>
               <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[14px] font-semibold text-[#F3F4F6]">
+                  <span className="text-[14px] font-semibold text-[var(--text-primary)]">
                     Load #{r.loadId}
                   </span>
-                  <span className="text-[13px] text-[#9CA3AF]">{r.corridor}</span>
+                  <span className="text-[13px] text-[var(--text-secondary)]">{r.corridor}</span>
                   <Badge variant={isOnChain ? "settled" : "neutral"}>
                     {r.source === "REAL_PUDGE_LIVE"
                       ? r.txStatus ?? "pending"
@@ -283,7 +287,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
                   </Badge>
                   {valid && (
                     <Badge variant="neutral">
-                      <CheckCircle2 className="h-3 w-3 text-[#22C55E]" />
+                      <CheckCircle2 className="h-3 w-3 text-[var(--status-success)]" />
                       Valid proof
                     </Badge>
                   )}
@@ -318,57 +322,63 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
               </CardHeader>
 
               <CardContent className="grid grid-cols-1 gap-5 md:grid-cols-2 text-[13px]">
-                <div className="divide-y divide-[#1E222D] tabular-nums">
+                <div className="divide-y divide-[var(--border-subtle)] tabular-nums">
                   <div className="flex justify-between py-2">
-                    <span className="text-[#9CA3AF]">Shipper paid</span>
-                    <span className="font-medium text-[#F3F4F6]">
+                    <span className="text-[var(--text-secondary)]">Shipper paid</span>
+                    <span className="font-medium text-[var(--text-primary)]">
                       {formatCkb(r.shipperPaidCkb)} ({formatUsd(r.shipperPaidCkb)})
                     </span>
                   </div>
                   <div className="flex justify-between py-2">
-                    <span className="text-[#9CA3AF]">
+                    <span className="text-[var(--text-secondary)]">
                       Broker fee ({(r.brokerFeeBps / 100).toFixed(1)}%)
                     </span>
-                    <span className="font-medium text-[#F3F4F6]">{formatCkb(r.brokerFeeCkb)}</span>
+                    <span className="font-medium text-[var(--text-primary)]">
+                      {formatCkb(r.brokerFeeCkb)}
+                    </span>
                   </div>
                   <div className="flex justify-between py-2">
-                    <span className="text-[#9CA3AF]">Carrier net</span>
-                    <span className="font-medium text-[#86EFAC]">{formatCkb(r.carrierNetCkb)}</span>
+                    <span className="text-[var(--text-secondary)]">Carrier net</span>
+                    <span className="font-medium text-[var(--status-success-text)]">
+                      {formatCkb(r.carrierNetCkb)}
+                    </span>
                   </div>
                   <div className="flex justify-between py-2">
-                    <span className="text-[#9CA3AF]">Detention ({r.detentionTicks} ticks)</span>
-                    <span className="font-medium text-[#F3F4F6]">
+                    <span className="text-[var(--text-secondary)]">
+                      Detention ({r.detentionTicks} ticks)
+                    </span>
+                    <span className="font-medium text-[var(--text-primary)]">
                       {formatCkb(r.detentionTotalCkb)}
                     </span>
                   </div>
                 </div>
 
-                <div className="space-y-2 rounded-[6px] border border-[#1E222D] bg-[#171A22] p-3.5 text-[12px]">
+                <div className="space-y-2 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-[12px]">
                   {[
                     { k: `h-${r.id}`, label: "Hash H", val: r.paymentHash },
                     { k: `r-${r.id}`, label: "Preimage R", val: r.preimage },
                     { k: `tx-${r.id}`, label: "CKB tx", val: r.txHash },
                   ].map((row) => (
                     <div key={row.k} className="flex items-center justify-between gap-2">
-                      <span className="text-[#9CA3AF]">{row.label}</span>
+                      <span className="text-[var(--text-secondary)]">{row.label}</span>
                       <button
                         type="button"
                         onClick={() => copyText(row.k, row.val)}
-                        className="inline-flex items-center gap-1.5 font-mono text-[#F3F4F6] hover:text-[#93C5FD] cursor-pointer"
+                        className="inline-flex items-center gap-1.5 font-mono text-[var(--text-primary)] hover:text-[var(--accent-text)] cursor-pointer"
                       >
                         <code>{shortHash(row.val, 10, 8)}</code>
                         {copiedKey === row.k ? (
-                          <Check className="h-3 w-3 text-[#22C55E]" />
+                          <Check className="h-3 w-3 text-[var(--status-success)]" />
                         ) : (
-                          <Copy className="h-3 w-3 text-[#6B7280]" />
+                          <Copy className="h-3 w-3 text-[var(--text-muted)]" />
                         )}
                       </button>
                     </div>
                   ))}
                   {r.sealNumber && (
-                    <div className="flex justify-between border-t border-[#282D3B] pt-2 text-[#9CA3AF]">
+                    <div className="flex justify-between border-t border-[var(--border-default)] pt-2 text-[var(--text-secondary)]">
                       <span>Inspection</span>
-                      <span className="text-[#F3F4F6]">
+                      <span className="text-[var(--text-primary)]">
                         {r.sealNumber} · {r.reeferTempF ?? "OK"}
                       </span>
                     </div>

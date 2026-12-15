@@ -7,12 +7,16 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        neutral: "border-[#282D3B] bg-[#171A22] text-[#9CA3AF]",
-        held: "border-[#3B82F6]/30 bg-[#3B82F6]/10 text-[#93C5FD]",
-        detention: "border-[#F59E0B]/30 bg-[#F59E0B]/10 text-[#FCD34D]",
-        settled: "border-[#22C55E]/30 bg-[#22C55E]/10 text-[#86EFAC]",
-        rejected: "border-[#EF4444]/30 bg-[#EF4444]/10 text-[#FCA5A5]",
-        dark: "border-[#282D3B] bg-[#171A22] text-[#F3F4F6]",
+        neutral:
+          "border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]",
+        held: "border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent-text)]",
+        detention:
+          "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning-text)]",
+        settled:
+          "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-text)]",
+        rejected:
+          "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]",
+        dark: "border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-primary)]",
       },
     },
     defaultVariants: {

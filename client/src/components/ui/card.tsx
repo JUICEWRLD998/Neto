@@ -5,7 +5,7 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       className={cn(
-        "rounded-[10px] border border-[#1E222D] bg-[#111319]",
+        "rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]",
         className
       )}
       {...props}
@@ -16,7 +16,7 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
 export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("px-5 py-3.5 border-b border-[#1E222D]", className)}
+      className={cn("px-5 py-3.5 border-b border-[var(--border-subtle)]", className)}
       {...props}
     />
   );

@@ -107,7 +107,7 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
 
   if (!snapshot) {
     return (
-      <div className="mx-auto max-w-[1160px] px-4 py-12 sm:px-8 text-[14px] text-[#9CA3AF]">
+      <div className="mx-auto max-w-[1160px] px-4 py-12 sm:px-8 text-[14px] text-[var(--text-secondary)]">
         Loading shipment…
       </div>
     );
@@ -143,13 +143,19 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
       ? `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash ${load.paymentHash} --preimage ${load.preimageRevealed}`
       : `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --api http://127.0.0.1:4000 --load ${load.id}`);
 
+  const inputClass =
+    "w-full rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none";
+
   return (
     <div className="mx-auto max-w-[1160px] px-4 py-8 sm:px-8 space-y-6">
       {/* Top Bar */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-[13px] text-[#9CA3AF]">
-            <Link to="/dispatch" className="inline-flex items-center gap-1 hover:text-[#F3F4F6]">
+          <div className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)]">
+            <Link
+              to="/dispatch"
+              className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]"
+            >
               <ArrowLeft className="h-3.5 w-3.5" />
               Shipments
             </Link>
@@ -157,10 +163,10 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
             <span>{load.reference}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[#F3F4F6]">
+            <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
               Load #{load.id}
             </h1>
-            <span className="text-[15px] text-[#9CA3AF]">
+            <span className="text-[15px] text-[var(--text-secondary)]">
               {load.origin} → {load.destination}
             </span>
             {statusBadge(load.status)}
@@ -173,7 +179,7 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
               aria-label="Switch active shipment"
               value={load.id}
               onChange={(e) => setSearchParams({ load: e.target.value })}
-              className="h-9 rounded-[6px] border border-[#282D3B] bg-[#171A22] px-3 text-[13px] text-[#F3F4F6] focus:border-[#3B82F6] focus:outline-none"
+              className="h-9 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
             >
               {snapshot.loads.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -190,12 +196,12 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
               setOwnNodeOpen(true);
             }}
           >
-            <Terminal className="h-4 w-4 text-[#9CA3AF]" />
+            <Terminal className="h-4 w-4 text-[var(--text-secondary)]" />
             Own node
           </Button>
           <Link to={`/loads/${load.id}`}>
             <Button variant="secondary" size="md">
-              <Smartphone className="h-4 w-4 text-[#9CA3AF]" />
+              <Smartphone className="h-4 w-4 text-[var(--text-secondary)]" />
               Driver pass
             </Button>
           </Link>
@@ -203,13 +209,13 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
       </div>
 
       {actionError && (
-        <div className="rounded-[8px] border border-[#EF4444]/30 bg-[#EF4444]/10 px-4 py-3 text-[13px] text-[#FCA5A5]">
+        <div className="rounded-[8px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-[13px] text-[var(--status-danger-text)]">
           {actionError}
         </div>
       )}
 
       {/* Clean Horizontal 4-Step Progress Bar */}
-      <div className="grid grid-cols-4 gap-2 rounded-[10px] border border-[#1E222D] bg-[#111319] p-3">
+      <div className="grid grid-cols-2 gap-2 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 sm:grid-cols-4">
         {STEPS.map((step, idx) => {
           const done = idx < stepIdx || load.status === "SETTLED";
           const current = idx === stepIdx && load.status !== "SETTLED";
@@ -219,10 +225,10 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
                 className={cn(
                   "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
                   done
-                    ? "bg-[#22C55E]/20 text-[#86EFAC]"
+                    ? "bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
                     : current
-                    ? "bg-[#3B82F6] text-white"
-                    : "bg-[#171A22] text-[#6B7280] border border-[#282D3B]"
+                    ? "bg-[var(--accent)] text-white"
+                    : "bg-[var(--bg-elevated)] text-[var(--text-muted)] border border-[var(--border-default)]"
                 )}
               >
                 {done ? <Check className="h-3 w-3" /> : idx + 1}
@@ -230,7 +236,7 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
               <span
                 className={cn(
                   "text-[13px] font-medium truncate",
-                  done || current ? "text-[#F3F4F6]" : "text-[#6B7280]"
+                  done || current ? "text-[var(--text-primary)]" : "text-[var(--text-muted)]"
                 )}
               >
                 {step.label}
@@ -242,12 +248,11 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
 
       {/* Main 2-Column SaaS Workspace */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-        {/* LEFT COLUMN (8 cols): Primary Workflow, Detention, Financials, Activity */}
+        {/* LEFT COLUMN (8 cols) */}
         <div className="lg:col-span-8 space-y-6">
-          {/* Primary Action Card — shows only what matters right now */}
           <Card>
-            <CardHeader className="flex items-center justify-between">
-              <h2 className="text-[14px] font-semibold text-[#F3F4F6]">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
                 {load.status === "DRAFT"
                   ? "Step 1 · Dispatch & lock escrow"
                   : load.status === "LOCKED"
@@ -258,17 +263,19 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
                   ? "Settlement complete"
                   : "Shipment cancelled"}
               </h2>
-              <span className="text-[12px] text-[#9CA3AF]">
+              <span className="text-[12px] text-[var(--text-secondary)]">
                 {load.equipment} · {load.dockName}
               </span>
             </CardHeader>
 
             <CardContent className="space-y-5">
-              {/* DRAFT STATE */}
               {load.status === "DRAFT" && (
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-[14px] text-[#9CA3AF] max-w-[46ch]">
-                    Lock <strong className="text-[#F3F4F6]">{formatCkb(load.shipperTotalCkb)}</strong>{" "}
+                  <p className="text-[14px] text-[var(--text-secondary)] max-w-[46ch]">
+                    Lock{" "}
+                    <strong className="text-[var(--text-primary)]">
+                      {formatCkb(load.shipperTotalCkb)}
+                    </strong>{" "}
                     across Shipper → Broker ({(load.brokerFeeBps / 100).toFixed(1)}%) → Carrier.
                     Funds stay locked until the receiving dock signs delivery.
                   </p>
@@ -283,66 +290,66 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
                 </div>
               )}
 
-              {/* IN-FLIGHT STATES (LOCKED, AT_DOCK, DETENTION) */}
               {inFlight && (
                 <>
-                  {/* Dock Detention Live Banner when at dock */}
                   {(load.status === "AT_DOCK" || load.status === "DETENTION") && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[#282D3B] bg-[#171A22] px-4 py-3 tabular-nums">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-4 py-3 tabular-nums">
                       <div className="flex items-center gap-2.5 text-[13px]">
                         {load.status === "DETENTION" ? (
-                          <Zap className="h-4 w-4 text-[#F59E0B]" />
+                          <Zap className="h-4 w-4 text-[var(--status-warning)]" />
                         ) : (
-                          <Clock className="h-4 w-4 text-[#9CA3AF]" />
+                          <Clock className="h-4 w-4 text-[var(--text-secondary)]" />
                         )}
-                        <span className="font-medium text-[#F3F4F6]">
+                        <span className="font-medium text-[var(--text-primary)]">
                           {load.status === "DETENTION"
                             ? "Detention streaming directly to carrier"
                             : "Free unloading window"}
                         </span>
                       </div>
                       <div className="flex items-center gap-4 text-[13px]">
-                        <span className="text-[#9CA3AF]">
+                        <span className="text-[var(--text-secondary)]">
                           {load.status === "AT_DOCK"
                             ? `00:${String(load.freeTimeRemainingSec).padStart(2, "0")} left`
                             : `${load.detentionTicksCount} ticks`}
                         </span>
-                        <strong className="font-semibold text-[#FCD34D]">
+                        <strong className="font-semibold text-[var(--status-warning-text)]">
                           +{formatCkb(load.detentionTotalCkb)}
                         </strong>
                       </div>
                     </div>
                   )}
 
-                  {/* Receiving Dock Inspection Form */}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <label className="space-y-1">
-                      <span className="text-[12px] text-[#9CA3AF]">Trailer seal</span>
+                      <span className="text-[12px] text-[var(--text-secondary)]">Trailer seal</span>
                       <input
                         value={sealNumber}
                         onChange={(e) => setSealNumber(e.target.value)}
-                        className="w-full rounded-[6px] border border-[#282D3B] bg-[#171A22] px-3 py-2 font-mono text-[13px] text-[#F3F4F6] focus:border-[#3B82F6] focus:outline-none"
+                        className={cn(inputClass, "font-mono")}
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[12px] text-[#9CA3AF]">Temperature / spec</span>
+                      <span className="text-[12px] text-[var(--text-secondary)]">
+                        Temperature / spec
+                      </span>
                       <input
                         value={reeferTempF}
                         onChange={(e) => setReeferTempF(e.target.value)}
-                        className="w-full rounded-[6px] border border-[#282D3B] bg-[#171A22] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3B82F6] focus:outline-none"
+                        className={inputClass}
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[12px] text-[#9CA3AF]">Dock inspector</span>
+                      <span className="text-[12px] text-[var(--text-secondary)]">
+                        Dock inspector
+                      </span>
                       <input
                         value={inspectorName}
                         onChange={(e) => setInspectorName(e.target.value)}
-                        className="w-full rounded-[6px] border border-[#282D3B] bg-[#171A22] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3B82F6] focus:outline-none"
+                        className={inputClass}
                       />
                     </label>
                   </div>
 
-                  {/* Clean Action Row: ONE Primary Button + Calm Secondary Actions */}
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     {load.status === "LOCKED" ? (
                       <>
@@ -394,7 +401,7 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
                         runAction("attack", () => netoApi.simulateBrokerAttack(load.id))
                       }
                     >
-                      <ShieldCheck className="h-4 w-4 text-[#9CA3AF]" />
+                      <ShieldCheck className="h-4 w-4 text-[var(--text-secondary)]" />
                       {busyAction === "attack" ? "Testing…" : "Test broker lock"}
                     </Button>
 
@@ -416,14 +423,13 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
                     </Button>
                   </div>
 
-                  {/* Broker Non-Custody Proof Callout (only appears after user tests it) */}
                   {load.lastAttackError && (
-                    <div className="rounded-[8px] border border-[#282D3B] bg-[#171A22] p-3.5 space-y-1 text-[13px]">
-                      <div className="flex items-center gap-2 font-medium text-[#86EFAC]">
+                    <div className="rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-3.5 space-y-1 text-[13px]">
+                      <div className="flex items-center gap-2 font-medium text-[var(--status-success-text)]">
                         <ShieldCheck className="h-4 w-4" />
                         Broker claim blocked by Fiber ({load.brokerAttackAttempts}× verified)
                       </div>
-                      <div className="font-mono text-[12px] text-[#9CA3AF] break-all">
+                      <div className="font-mono text-[12px] text-[var(--text-secondary)] break-all">
                         <code>{load.lastAttackError}</code>
                       </div>
                     </div>
@@ -431,15 +437,14 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
                 </>
               )}
 
-              {/* SETTLED STATE */}
               {load.status === "SETTLED" && (
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-[15px] font-semibold text-[#86EFAC]">
+                    <div className="flex items-center gap-2 text-[15px] font-semibold text-[var(--status-success-text)]">
                       <CheckCircle2 className="h-4 w-4" />
                       Cleared atomically in {load.settleElapsedMs}ms
                     </div>
-                    <p className="text-[13px] text-[#9CA3AF]">
+                    <p className="text-[13px] text-[var(--text-secondary)]">
                       {load.inspection
                         ? `Seal ${load.inspection.sealNumber} · ${load.inspection.reeferTempF} · ${load.inspection.inspectorName}`
                         : "Carrier freight net and broker commission settled on Fiber."}
@@ -461,33 +466,34 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
                 </div>
               )}
 
-              {/* CANCELLED STATE */}
               {load.status === "CANCELLED" && (
-                <div className="text-[14px] text-[#9CA3AF]">
+                <div className="text-[14px] text-[var(--text-secondary)]">
                   Cargo rejected at dock. Shipper escrow ({formatCkb(load.shipperTotalCkb)})
-                  unlocked in <strong className="text-[#F3F4F6]">{load.cancelElapsedMs}ms</strong>.
+                  unlocked in{" "}
+                  <strong className="text-[var(--text-primary)]">{load.cancelElapsedMs}ms</strong>.
                 </div>
               )}
             </CardContent>
           </Card>
 
-          {/* Payment Breakdown Card */}
           <Card>
             <CardHeader>
-              <h2 className="text-[14px] font-semibold text-[#F3F4F6]">Payment breakdown</h2>
+              <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
+                Payment breakdown
+              </h2>
             </CardHeader>
             <CardContent className="p-0">
-              <div className="divide-y divide-[#1E222D] text-[13px] tabular-nums">
+              <div className="divide-y divide-[var(--border-subtle)] text-[13px] tabular-nums">
                 <div className="flex items-center justify-between px-5 py-3">
                   <div>
-                    <div className="font-medium text-[#F3F4F6]">Carrier net</div>
-                    <div className="text-[12px] text-[#6B7280]">{load.carrierName}</div>
+                    <div className="font-medium text-[var(--text-primary)]">Carrier net</div>
+                    <div className="text-[12px] text-[var(--text-muted)]">{load.carrierName}</div>
                   </div>
                   <div className="text-right">
-                    <div className="font-medium text-[#F3F4F6]">
+                    <div className="font-medium text-[var(--text-primary)]">
                       {formatCkb(load.carrierNetCkb)}
                     </div>
-                    <div className="text-[12px] text-[#6B7280]">
+                    <div className="text-[12px] text-[var(--text-muted)]">
                       {formatUsd(load.carrierNetCkb, usdScale)}
                     </div>
                   </div>
@@ -495,16 +501,18 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
 
                 <div className="flex items-center justify-between px-5 py-3">
                   <div>
-                    <div className="font-medium text-[#F3F4F6]">
+                    <div className="font-medium text-[var(--text-primary)]">
                       Broker hop fee ({(load.brokerFeeBps / 100).toFixed(1)}%)
                     </div>
-                    <div className="text-[12px] text-[#6B7280]">
+                    <div className="text-[12px] text-[var(--text-muted)]">
                       {load.brokerName} · 0 CKB custody
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="font-medium text-[#F3F4F6]">{formatCkb(load.brokerFeeCkb)}</div>
-                    <div className="text-[12px] text-[#6B7280]">
+                    <div className="font-medium text-[var(--text-primary)]">
+                      {formatCkb(load.brokerFeeCkb)}
+                    </div>
+                    <div className="text-[12px] text-[var(--text-muted)]">
                       {formatUsd(load.brokerFeeCkb, usdScale)}
                     </div>
                   </div>
@@ -512,24 +520,24 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
 
                 <div className="flex items-center justify-between px-5 py-3">
                   <div>
-                    <div className="font-medium text-[#F3F4F6]">Dock detention</div>
-                    <div className="text-[12px] text-[#6B7280]">
+                    <div className="font-medium text-[var(--text-primary)]">Dock detention</div>
+                    <div className="text-[12px] text-[var(--text-muted)]">
                       {load.detentionTicksCount} direct ticks · 0% broker skim
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="font-medium text-[#F3F4F6]">
+                    <div className="font-medium text-[var(--text-primary)]">
                       {formatCkb(load.detentionTotalCkb)}
                     </div>
-                    <div className="text-[12px] text-[#6B7280]">
+                    <div className="text-[12px] text-[var(--text-muted)]">
                       {formatUsd(load.detentionTotalCkb, usdScale)}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between bg-[#171A22]/60 px-5 py-3.5 font-semibold">
-                  <span className="text-[#F3F4F6]">Shipper total escrow</span>
-                  <span className="text-[#F3F4F6]">
+                <div className="flex items-center justify-between bg-[var(--bg-elevated)]/60 px-5 py-3.5 font-semibold">
+                  <span className="text-[var(--text-primary)]">Shipper total escrow</span>
+                  <span className="text-[var(--text-primary)]">
                     {formatCkb(load.shipperTotalCkb)} ({formatUsd(load.shipperTotalCkb, usdScale)})
                   </span>
                 </div>
@@ -537,31 +545,34 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
             </CardContent>
           </Card>
 
-          {/* Activity Timeline */}
           <Card>
             <CardHeader className="flex items-center justify-between">
-              <h2 className="text-[14px] font-semibold text-[#F3F4F6]">Activity</h2>
-              <span className="text-[12px] text-[#6B7280] tabular-nums">
+              <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">Activity</h2>
+              <span className="text-[12px] text-[var(--text-muted)] tabular-nums">
                 {load.events.length} events
               </span>
             </CardHeader>
             <CardContent className="p-0">
               {load.events.length === 0 ? (
-                <div className="px-5 py-8 text-center text-[13px] text-[#6B7280]">
+                <div className="px-5 py-8 text-center text-[13px] text-[var(--text-muted)]">
                   Lock escrow to start the settlement log.
                 </div>
               ) : (
-                <div className="divide-y divide-[#1E222D]">
+                <div className="divide-y divide-[var(--border-subtle)]">
                   {[...load.events].reverse().map((ev) => (
                     <div
                       key={ev.id}
                       className="flex flex-col gap-1 px-5 py-3 sm:flex-row sm:items-start sm:justify-between"
                     >
                       <div className="min-w-0">
-                        <div className="text-[13px] font-medium text-[#F3F4F6]">{ev.title}</div>
-                        <p className="mt-0.5 text-[12px] text-[#9CA3AF]">{ev.detail}</p>
+                        <div className="text-[13px] font-medium text-[var(--text-primary)]">
+                          {ev.title}
+                        </div>
+                        <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                          {ev.detail}
+                        </p>
                       </div>
-                      <span className="shrink-0 text-[12px] text-[#6B7280] tabular-nums">
+                      <span className="shrink-0 text-[12px] text-[var(--text-muted)] tabular-nums">
                         {new Date(ev.timestamp).toLocaleTimeString()}
                       </span>
                     </div>
@@ -572,12 +583,13 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
           </Card>
         </div>
 
-        {/* RIGHT RAIL (4 cols): Route, Channels, Proof */}
+        {/* RIGHT RAIL (4 cols) */}
         <div className="lg:col-span-4 space-y-6">
-          {/* Clean Vertical Route & Custody Summary */}
           <Card>
             <CardHeader>
-              <h2 className="text-[14px] font-semibold text-[#F3F4F6]">Route &amp; custody</h2>
+              <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
+                Route &amp; custody
+              </h2>
             </CardHeader>
             <CardContent className="space-y-3 text-[13px]">
               {[
@@ -601,7 +613,9 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
                 },
                 {
                   role: "CKB L1 receipt",
-                  name: matchedReceipt?.txStatus ? `Status: ${matchedReceipt.txStatus}` : "Pending POD",
+                  name: matchedReceipt?.txStatus
+                    ? `Status: ${matchedReceipt.txStatus}`
+                    : "Pending POD",
                   meta: "FMCSA 371.3",
                   active: load.status === "SETTLED",
                 },
@@ -611,15 +625,17 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
                     <span
                       className={cn(
                         "mt-1.5 h-2 w-2 shrink-0 rounded-full",
-                        hop.active ? "bg-[#22C55E]" : "bg-[#363D4F]"
+                        hop.active ? "bg-[var(--status-success)]" : "bg-[var(--border-strong)]"
                       )}
                     />
                     <div className="min-w-0">
-                      <div className="text-[12px] text-[#6B7280]">{hop.role}</div>
-                      <div className="truncate font-medium text-[#F3F4F6]">{hop.name}</div>
+                      <div className="text-[12px] text-[var(--text-muted)]">{hop.role}</div>
+                      <div className="truncate font-medium text-[var(--text-primary)]">
+                        {hop.name}
+                      </div>
                     </div>
                   </div>
-                  <span className="shrink-0 text-[12px] text-[#9CA3AF] tabular-nums">
+                  <span className="shrink-0 text-[12px] text-[var(--text-secondary)] tabular-nums">
                     {hop.meta}
                   </span>
                 </div>
@@ -627,78 +643,80 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
             </CardContent>
           </Card>
 
-          {/* Cryptographic Proof Card */}
           <Card>
             <CardHeader>
-              <h2 className="text-[14px] font-semibold text-[#F3F4F6]">Settlement proof</h2>
+              <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
+                Settlement proof
+              </h2>
             </CardHeader>
             <CardContent className="space-y-2.5 text-[12px]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#9CA3AF]">Hash H</span>
+                <span className="text-[var(--text-secondary)]">Hash H</span>
                 {load.paymentHash ? (
                   <button
                     type="button"
                     onClick={() => copyValue("h", load.paymentHash!)}
-                    className="inline-flex items-center gap-1 font-mono text-[#F3F4F6] hover:text-[#93C5FD] cursor-pointer"
+                    className="inline-flex items-center gap-1 font-mono text-[var(--text-primary)] hover:text-[var(--accent-text)] cursor-pointer"
                   >
                     <code>{shortHash(load.paymentHash, 8, 6)}</code>
                     {copiedId === "h" ? (
-                      <Check className="h-3 w-3 text-[#22C55E]" />
+                      <Check className="h-3 w-3 text-[var(--status-success)]" />
                     ) : (
-                      <Copy className="h-3 w-3 text-[#6B7280]" />
+                      <Copy className="h-3 w-3 text-[var(--text-muted)]" />
                     )}
                   </button>
                 ) : (
-                  <span className="text-[#6B7280]">—</span>
+                  <span className="text-[var(--text-muted)]">—</span>
                 )}
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#9CA3AF]">Secret R</span>
+                <span className="text-[var(--text-secondary)]">Secret R</span>
                 {load.preimageRevealed ? (
                   <button
                     type="button"
                     onClick={() => copyValue("r", load.preimageRevealed!)}
-                    className="inline-flex items-center gap-1 font-mono text-[#86EFAC] hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1 font-mono text-[var(--status-success-text)] hover:underline cursor-pointer"
                   >
                     <code>{shortHash(load.preimageRevealed, 8, 6)}</code>
                     {copiedId === "r" ? (
-                      <Check className="h-3 w-3 text-[#22C55E]" />
+                      <Check className="h-3 w-3 text-[var(--status-success)]" />
                     ) : (
-                      <Copy className="h-3 w-3 text-[#6B7280]" />
+                      <Copy className="h-3 w-3 text-[var(--text-muted)]" />
                     )}
                   </button>
                 ) : (
-                  <span className="text-[#6B7280]">
+                  <span className="text-[var(--text-muted)]">
                     {load.status === "DRAFT" ? "—" : "Sealed at dock"}
                   </span>
                 )}
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#9CA3AF]">CKB cell</span>
+                <span className="text-[var(--text-secondary)]">CKB cell</span>
                 {load.ckbReceiptTxHash && load.ckbExplorerUrl ? (
                   <a
                     href={load.ckbExplorerUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 font-mono text-[#93C5FD] hover:underline"
+                    className="inline-flex items-center gap-1 font-mono text-[var(--accent-text)] hover:underline"
                   >
                     <code>{shortHash(load.ckbReceiptTxHash, 8, 6)}</code>
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 ) : (
-                  <span className="text-[#6B7280]">—</span>
+                  <span className="text-[var(--text-muted)]">—</span>
                 )}
               </div>
             </CardContent>
           </Card>
 
-          {/* Compact Channels List */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between px-1">
-              <h2 className="text-[13px] font-medium text-[#9CA3AF]">Active channels</h2>
-              <Link to="/treasury" className="text-[12px] text-[#93C5FD] hover:underline">
+              <h2 className="text-[13px] font-medium text-[var(--text-secondary)]">
+                Active channels
+              </h2>
+              <Link to="/treasury" className="text-[12px] text-[var(--accent-text)] hover:underline">
                 Manage →
               </Link>
             </div>
@@ -715,7 +733,7 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15, ease: EASE_OUT }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
             onClick={(e) => {
               if (e.target === e.currentTarget) setOwnNodeOpen(false);
             }}
@@ -728,29 +746,32 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
               animate={{ opacity: 1, transform: "scale(1)" }}
               exit={reduceMotion ? { opacity: 0 } : { opacity: 0, transform: "scale(0.97)" }}
               transition={{ duration: 0.18, ease: EASE_OUT }}
-              className="w-full max-w-xl rounded-[10px] border border-[#282D3B] bg-[#111319] shadow-2xl"
+              className="w-full max-w-xl rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl"
             >
-              <div className="flex items-center justify-between border-b border-[#1E222D] px-5 py-4">
-                <h2 id="own-node-title" className="text-[15px] font-semibold text-[#F3F4F6]">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
+                <h2
+                  id="own-node-title"
+                  className="text-[15px] font-semibold text-[var(--text-primary)]"
+                >
                   Settle on your own Fiber node
                 </h2>
                 <button
                   type="button"
                   aria-label="Close modal"
                   onClick={() => setOwnNodeOpen(false)}
-                  className="rounded-[6px] p-1 text-[#9CA3AF] hover:bg-[#1D212B] hover:text-[#F3F4F6] cursor-pointer"
+                  className="rounded-[6px] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <div className="space-y-4 p-5 text-[13px] text-[#9CA3AF]">
+              <div className="space-y-4 p-5 text-[13px] text-[var(--text-secondary)]">
                 <p>
-                  Release secret <code className="font-mono text-[#F3F4F6]">R</code> without hosted
-                  settlement, then run this command against your local{" "}
-                  <code className="font-mono text-[#F3F4F6]">fnn</code> RPC:
+                  Release secret <code className="font-mono text-[var(--text-primary)]">R</code>{" "}
+                  without hosted settlement, then run this command against your local{" "}
+                  <code className="font-mono text-[var(--text-primary)]">fnn</code> RPC:
                 </p>
 
-                <pre className="rounded-[6px] border border-[#282D3B] bg-[#090A0D] p-3.5 font-mono text-[12px] text-[#F3F4F6] overflow-x-auto">
+                <pre className="rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-3.5 font-mono text-[12px] text-[var(--text-primary)] overflow-x-auto">
                   {ownNodeCmd}
                 </pre>
 
@@ -762,7 +783,7 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
                       onClick={() => copyValue("cli", ownNodeCmd)}
                     >
                       {copiedId === "cli" ? (
-                        <Check className="h-3.5 w-3.5 text-[#22C55E]" />
+                        <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
                       ) : (
                         <Copy className="h-3.5 w-3.5" />
                       )}
