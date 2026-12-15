@@ -1,13 +1,58 @@
-/* Hallmark · genre: modern-minimal · theme: calm-dark-saas · nav: sidebar-app · footer: inline-single */
+/* Hallmark · genre: modern-minimal · theme: calm-dual-saas · nav: sidebar-app · footer: inline-single */
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+/* Light Mode Tokens (Crisp Slate / White) */
 :root {
-  /* Neutral Ramp — Calm Charcoal */
+  --bg-canvas: #f8fafc;
+  --bg-sidebar: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f1f5f9;
+  --bg-hover: #e2e8f0;
+
+  --border-subtle: #e2e8f0;
+  --border-default: #cbd5e1;
+  --border-strong: #94a3b8;
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --accent-text: #1d4ed8;
+
+  --status-success: #16a34a;
+  --status-success-bg: #dcfce7;
+  --status-success-border: #bbf7d0;
+  --status-success-text: #15803d;
+
+  --status-warning: #d97706;
+  --status-warning-bg: #fef3c7;
+  --status-warning-border: #fde68a;
+  --status-warning-text: #b45309;
+
+  --status-danger: #dc2626;
+  --status-danger-bg: #fee2e2;
+  --status-danger-border: #fecaca;
+  --status-danger-text: #b91c1c;
+
+  --bar-track: #e2e8f0;
+  --bar-avail: #64748b;
+  --img-outline: rgba(0, 0, 0, 0.08);
+
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  color-scheme: light;
+}
+
+/* Dark Mode Tokens (Calm Charcoal) */
+.dark {
   --bg-canvas: #090a0d;
   --bg-sidebar: #0d0f14;
   --bg-surface: #111319;
@@ -22,22 +67,31 @@
   --text-secondary: #9ca3af;
   --text-muted: #6b7280;
 
-  /* Single Brand Accent — Refined Cobalt */
   --accent: #3b82f6;
   --accent-hover: #2563eb;
-  --accent-soft: rgba(59, 130, 246, 0.12);
+  --accent-soft: rgba(59, 130, 246, 0.14);
   --accent-text: #93c5fd;
 
-  /* Quiet Semantic Statuses */
   --status-success: #22c55e;
+  --status-success-bg: rgba(34, 197, 94, 0.12);
+  --status-success-border: rgba(34, 197, 94, 0.3);
   --status-success-text: #86efac;
+
   --status-warning: #f59e0b;
+  --status-warning-bg: rgba(245, 158, 11, 0.12);
+  --status-warning-border: rgba(245, 158, 11, 0.3);
   --status-warning-text: #fcd34d;
+
   --status-danger: #ef4444;
+  --status-danger-bg: rgba(239, 68, 68, 0.12);
+  --status-danger-border: rgba(239, 68, 68, 0.3);
   --status-danger-text: #fca5a5;
 
-  /* Motion Curves (better-ui) */
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --bar-track: #1e222d;
+  --bar-avail: #4b5563;
+  --img-outline: rgba(255, 255, 255, 0.1);
+
+  color-scheme: dark;
 }
 
 @layer base {
@@ -47,7 +101,6 @@
     overscroll-behavior: none;
     overflow-x: clip;
     background-color: var(--bg-canvas);
-    color-scheme: dark;
   }
 
   body {

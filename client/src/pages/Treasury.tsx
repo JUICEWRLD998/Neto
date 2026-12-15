@@ -61,8 +61,10 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
     <div className="mx-auto max-w-[1160px] px-4 py-8 sm:px-8 space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[#F3F4F6]">Treasury</h1>
-          <p className="mt-1 text-[14px] text-[#9CA3AF]">
+          <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
+            Treasury
+          </h1>
+          <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
             Live CKB Pudge balances and Fiber payment channels.
           </p>
         </div>
@@ -85,55 +87,59 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
       </div>
 
       {message && (
-        <div className="rounded-[8px] border border-[#22C55E]/30 bg-[#22C55E]/10 px-4 py-3 text-[13px] text-[#86EFAC]">
+        <div className="rounded-[8px] border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-3 text-[13px] text-[var(--status-success-text)]">
           {message}
         </div>
       )}
       {error && (
-        <div className="rounded-[8px] border border-[#EF4444]/30 bg-[#EF4444]/10 px-4 py-3 text-[13px] text-[#FCA5A5]">
+        <div className="rounded-[8px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-[13px] text-[var(--status-danger-text)]">
           {error}
         </div>
       )}
 
       {/* Calm 3-stat strip */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 tabular-nums">
-        <div className="rounded-[10px] border border-[#1E222D] bg-[#111319] p-4">
-          <div className="text-[12px] text-[#9CA3AF]">CKB block height</div>
-          <div className="mt-1.5 text-xl font-semibold text-[#F3F4F6]">
+        <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+          <div className="text-[12px] text-[var(--text-secondary)]">CKB block height</div>
+          <div className="mt-1.5 text-xl font-semibold text-[var(--text-primary)]">
             {treasury?.chain.tipBlockNumber
               ? `#${treasury.chain.tipBlockNumber.toLocaleString()}`
               : "Syncing…"}
           </div>
-          <div className="mt-0.5 text-[12px] text-[#6B7280]">Pudge Testnet</div>
+          <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">Pudge Testnet</div>
         </div>
 
-        <div className="rounded-[10px] border border-[#1E222D] bg-[#111319] p-4">
-          <div className="text-[12px] text-[#9CA3AF]">Channel capacity</div>
-          <div className="mt-1.5 text-xl font-semibold text-[#F3F4F6]">
+        <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+          <div className="text-[12px] text-[var(--text-secondary)]">Channel capacity</div>
+          <div className="mt-1.5 text-xl font-semibold text-[var(--text-primary)]">
             {formatCkb(totalChannelCapacity)}
           </div>
-          <div className="mt-0.5 text-[12px] text-[#6B7280]">{channels.length} active channels</div>
+          <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+            {channels.length} active channels
+          </div>
         </div>
 
-        <div className="rounded-[10px] border border-[#1E222D] bg-[#111319] p-4">
-          <div className="text-[12px] text-[#9CA3AF]">L1 reserve wallets</div>
-          <div className="mt-1.5 text-xl font-semibold text-[#F3F4F6]">
+        <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+          <div className="text-[12px] text-[var(--text-secondary)]">L1 reserve wallets</div>
+          <div className="mt-1.5 text-xl font-semibold text-[var(--text-primary)]">
             {totalOnChain > 0 ? formatCkb(totalOnChain) : "—"}
           </div>
-          <div className="mt-0.5 text-[12px] text-[#6B7280]">3 participant accounts</div>
+          <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">3 participant accounts</div>
         </div>
       </div>
 
       {/* Active Channels */}
       <div className="space-y-3">
-        <h2 className="text-[14px] font-semibold text-[#F3F4F6]">Payment channels</h2>
+        <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">Payment channels</h2>
         <ChannelStrip channels={channels} />
       </div>
 
       {/* Participant Nodes & Wallets */}
       <Card className="overflow-hidden">
         <CardHeader className="flex items-center justify-between">
-          <h2 className="text-[14px] font-semibold text-[#F3F4F6]">Participant nodes</h2>
+          <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
+            Participant nodes
+          </h2>
           <Badge variant={snapshot?.engineMode === "LIVE_FIBER_TESTNET" ? "settled" : "detention"}>
             {snapshot?.engineMode === "LIVE_FIBER_TESTNET" ? "3 live nodes" : "Replay"}
           </Badge>
@@ -141,23 +147,31 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
         <CardContent className="p-0 overflow-x-auto">
           <table className="w-full border-collapse text-left text-[13px] tabular-nums">
             <thead>
-              <tr className="border-b border-[#1E222D] bg-[#171A22] text-[#9CA3AF]">
+              <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
                 <th className="px-5 py-3 font-medium">Participant</th>
                 <th className="px-5 py-3 font-medium">Node pubkey</th>
                 <th className="px-5 py-3 font-medium">CKB L1 address</th>
                 <th className="px-5 py-3 text-right font-medium">L1 balance</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1E222D]">
+            <tbody className="divide-y divide-[var(--border-subtle)]">
               {(snapshot?.nodes ?? []).map((node) => {
                 const wallet = treasury?.chain.wallets.find((w) => w.role === node.role);
                 return (
-                  <tr key={node.role} className="hover:bg-[#171A22]/60 transition-colors">
+                  <tr
+                    key={node.role}
+                    className="hover:bg-[var(--bg-elevated)]/60 transition-colors"
+                  >
                     <td className="px-5 py-3.5">
-                      <div className="font-medium text-[#F3F4F6]">{node.name}</div>
-                      <div className="text-[12px] text-[#6B7280] capitalize">{node.role}</div>
+                      <div className="font-medium text-[var(--text-primary)]">{node.name}</div>
+                      <div className="text-[12px] text-[var(--text-muted)] capitalize">
+                        {node.role}
+                      </div>
                     </td>
-                    <td className="px-5 py-3.5 font-mono text-[12px] text-[#9CA3AF]" title={node.pubkey}>
+                    <td
+                      className="px-5 py-3.5 font-mono text-[12px] text-[var(--text-secondary)]"
+                      title={node.pubkey}
+                    >
                       <code>{shortHash(node.pubkey, 12, 8)}</code>
                     </td>
                     <td className="px-5 py-3.5 font-mono text-[12px]">
@@ -167,16 +181,16 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
                           target="_blank"
                           rel="noreferrer"
                           title={wallet.address}
-                          className="inline-flex items-center gap-1.5 text-[#93C5FD] hover:underline"
+                          className="inline-flex items-center gap-1.5 text-[var(--accent-text)] hover:underline"
                         >
                           <code>{shortHash(wallet.address, 12, 8)}</code>
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       ) : (
-                        <span className="text-[#6B7280]">—</span>
+                        <span className="text-[var(--text-muted)]">—</span>
                       )}
                     </td>
-                    <td className="px-5 py-3.5 text-right font-medium text-[#F3F4F6]">
+                    <td className="px-5 py-3.5 text-right font-medium text-[var(--text-primary)]">
                       {wallet ? formatCkb(wallet.onChainCkb) : "—"}
                     </td>
                   </tr>

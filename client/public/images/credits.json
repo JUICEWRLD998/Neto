@@ -1,0 +1,72 @@
+[
+ {
+  "file": "client/public/images/hero-infrastructure-jpg.jpg",
+  "media": "image",
+  "ref": "openverse:2bf842dd-5655-4f8f-9ce7-ef606b58cb66",
+  "title": "The beauty of big infrastructure",
+  "creator": "John Christian Fjellestad",
+  "creatorUrl": "https://www.flickr.com/photos/61494580@N07",
+  "date": null,
+  "license": "CC BY 2.0",
+  "licenseCode": "by",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
+  "creditRequired": true,
+  "page": "https://www.flickr.com/photos/61494580@N07/53684302326",
+  "via": "Flickr",
+  "image": "https://live.staticflickr.com/65535/53684302326_81205dc7e6_b.jpg",
+  "width": 1024,
+  "height": 664,
+  "bytes": 254038,
+  "credit": "\"The beauty of big infrastructure\" by John Christian Fjellestad, CC BY 2.0, via Flickr",
+  "notes": [],
+  "saved": "2026-12-15T14:43:06.153Z"
+ },
+ {
+  "file": "client/public/images/hero-freight-highway-jpg.jpg",
+  "media": "image",
+  "ref": "openverse:dd8f0f59-0f8c-42c6-ae23-de4d6ab0f6a1",
+  "title": "Freight truck as seen on highway",
+  "creator": "Soulful sunshine",
+  "creatorUrl": "https://commons.wikimedia.org/w/index.php?title=User:Soulful_sunshine&action=edit&redlink=1",
+  "date": null,
+  "license": "CC BY-SA 4.0",
+  "licenseCode": "by-sa",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "creditRequired": true,
+  "page": "https://commons.wikimedia.org/w/index.php?curid=177497129",
+  "via": "Wikimedia Commons",
+  "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/50/Freight_truck_as_seen_on_highway.jpg/1920px-Freight_truck_as_seen_on_highway.jpg",
+  "width": 1920,
+  "height": 1285,
+  "bytes": 388779,
+  "credit": "\"Freight truck as seen on highway\" by Soulful sunshine, CC BY-SA 4.0, via Wikimedia Commons",
+  "notes": [
+   "Share-alike: an altered version (recoloured, combined with other pictures) must be shared under the same licence."
+  ],
+  "saved": "2026-12-15T14:43:21.594Z"
+ },
+ {
+  "file": "client/public/images/hero-terminal.jpg",
+  "media": "image",
+  "ref": "openverse:dee351c1-3bef-4f0e-8840-58d4cf890a37",
+  "title": "Aerial image of the Eurogate and Burchardkai container terminals (view from the southeast)",
+  "creator": "Carsten Steger",
+  "creatorUrl": "https://commons.wikimedia.org/wiki/User:Carsten_Steger",
+  "date": null,
+  "license": "CC BY-SA 4.0",
+  "licenseCode": "by-sa",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "creditRequired": true,
+  "page": "https://commons.wikimedia.org/w/index.php?curid=153801154",
+  "via": "Wikimedia Commons",
+  "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/98/Aerial_image_of_the_Eurogate_and_Burchardkai_container_terminals_%28view_from_the_southeast%29.jpg/1920px-Aerial_image_of_the_Eurogate_and_Burchardkai_container_terminals_%28view_from_the_southeast%29.jpg",
+  "width": 1920,
+  "height": 1257,
+  "bytes": 1036791,
+  "credit": "\"Aerial image of the Eurogate and Burchardkai container terminals (view from the southeast)\" by Carsten Steger, CC BY-SA 4.0, via Wikimedia Commons",
+  "notes": [
+   "Share-alike: an altered version (recoloured, combined with other pictures) must be shared under the same licence."
+  ],
+  "saved": "2026-12-15T14:44:53.173Z"
+ }
+]

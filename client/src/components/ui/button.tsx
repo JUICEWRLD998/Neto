@@ -3,19 +3,20 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "neto-press inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[6px] text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090A0D] disabled:pointer-events-none disabled:opacity-40 cursor-pointer",
+  "neto-press inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[6px] text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)] disabled:pointer-events-none disabled:opacity-40 cursor-pointer",
   {
     variants: {
       variant: {
-        primary: "bg-[#3B82F6] text-white hover:bg-[#2563EB]",
+        primary: "bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]",
         secondary:
-          "bg-[#171A22] text-[#F3F4F6] border border-[#282D3B] hover:bg-[#1D212B] hover:border-[#363D4F]",
+          "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-default)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]",
         danger: "bg-[#DC2626] text-white hover:bg-[#B91C1C]",
         dangerOutline:
-          "bg-[#171A22] text-[#FCA5A5] border border-[#EF4444]/30 hover:bg-[#EF4444]/10 hover:border-[#EF4444]/50",
+          "bg-[var(--bg-surface)] text-[var(--status-danger-text)] border border-[var(--status-danger-border)] hover:bg-[var(--status-danger-bg)]",
         emerald: "bg-[#16A34A] text-white hover:bg-[#15803D]",
         amber: "bg-[#D97706] text-white hover:bg-[#B45309]",
-        ghost: "text-[#9CA3AF] hover:text-[#F3F4F6] hover:bg-[#171A22]",
+        ghost:
+          "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]",
       },
       size: {
         sm: "h-8 px-3 text-[12px]",

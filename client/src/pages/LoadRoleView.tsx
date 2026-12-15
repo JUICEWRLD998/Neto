@@ -60,8 +60,8 @@ function DockQrPass({ seed, label }: { seed: string; label: string }) {
   }, [seed]);
 
   return (
-    <div className="flex items-center gap-4 rounded-[8px] border border-[#1E222D] bg-[#171A22] p-3.5">
-      <div className="shrink-0 rounded-[6px] bg-white p-2">
+    <div className="flex items-center gap-4 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
+      <div className="shrink-0 rounded-[6px] border border-[var(--border-subtle)] bg-white p-2">
         <svg
           viewBox="0 0 21 21"
           className="h-20 w-20"
@@ -78,11 +78,11 @@ function DockQrPass({ seed, label }: { seed: string; label: string }) {
         </svg>
       </div>
       <div className="min-w-0 space-y-1 text-[13px]">
-        <div className="font-medium text-[#F3F4F6]">{label}</div>
-        <p className="text-[12px] text-[#9CA3AF]">
+        <div className="font-medium text-[var(--text-primary)]">{label}</div>
+        <p className="text-[12px] text-[var(--text-secondary)]">
           Scan at receiving bay to record arrival or release payment.
         </p>
-        <div className="font-mono text-[12px] text-[#6B7280] truncate">
+        <div className="font-mono text-[12px] text-[var(--text-muted)] truncate">
           <code>{shortHash(seed, 12, 6)}</code>
         </div>
       </div>
@@ -97,7 +97,11 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   if (!snapshot) {
-    return <div className="mx-auto max-w-md px-4 py-12 text-[14px] text-[#9CA3AF]">Loading…</div>;
+    return (
+      <div className="mx-auto max-w-md px-4 py-12 text-[14px] text-[var(--text-secondary)]">
+        Loading…
+      </div>
+    );
   }
 
   const load = snapshot.loads.find((l) => l.id === id) ?? snapshot.loads[0];
@@ -121,7 +125,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
       <div className="flex items-center justify-between">
         <Link
           to={`/live?load=${load.id}`}
-          className="inline-flex items-center gap-1.5 text-[13px] text-[#9CA3AF] hover:text-[#F3F4F6]"
+          className="inline-flex items-center gap-1.5 text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to load
@@ -132,7 +136,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
       <div
         role="tablist"
         aria-label="Party role"
-        className="grid grid-cols-4 gap-1 rounded-[8px] border border-[#1E222D] bg-[#111319] p-1"
+        className="grid grid-cols-4 gap-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
       >
         {(
           [
@@ -151,8 +155,8 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
             className={cn(
               "neto-press min-h-[38px] rounded-[6px] text-[13px] font-medium transition-colors cursor-pointer",
               role === tab.key
-                ? "bg-[#3B82F6] text-white"
-                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
+                ? "bg-[var(--accent)] text-white"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             )}
           >
             {tab.label}
@@ -161,7 +165,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
       </div>
 
       {errMsg && (
-        <div className="rounded-[8px] border border-[#EF4444]/30 bg-[#EF4444]/10 px-3.5 py-2.5 text-[13px] text-[#FCA5A5]">
+        <div className="rounded-[8px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-[13px] text-[var(--status-danger-text)]">
           {errMsg}
         </div>
       )}
@@ -169,7 +173,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
       <Card>
         <CardHeader className="flex items-start justify-between gap-2">
           <div>
-            <div className="text-[12px] text-[#9CA3AF]">
+            <div className="text-[12px] text-[var(--text-secondary)]">
               {role === "carrier"
                 ? load.carrierName
                 : role === "dock"
@@ -178,7 +182,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
                 ? load.brokerName
                 : load.shipperName}
             </div>
-            <h1 className="mt-0.5 text-[17px] font-semibold text-[#F3F4F6]">
+            <h1 className="mt-0.5 text-[17px] font-semibold text-[var(--text-primary)]">
               {load.origin} → {load.destination}
             </h1>
           </div>
@@ -208,7 +212,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
           )}
 
           {load.status === "DETENTION" && (
-            <div className="flex items-center justify-between rounded-[6px] border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3.5 py-2.5 text-[13px] text-[#FCD34D] tabular-nums">
+            <div className="flex items-center justify-between rounded-[6px] border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-3.5 py-2.5 text-[13px] text-[var(--status-warning-text)] tabular-nums">
               <span className="flex items-center gap-1.5 font-medium">
                 <Zap className="h-4 w-4" />
                 Detention ({load.detentionTicksCount} ticks)
@@ -218,7 +222,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
           )}
 
           {load.status === "SETTLED" && (
-            <div className="flex items-center justify-between rounded-[6px] border border-[#22C55E]/30 bg-[#22C55E]/10 px-3.5 py-2.5 text-[13px] text-[#86EFAC] tabular-nums">
+            <div className="flex items-center justify-between rounded-[6px] border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-3.5 py-2.5 text-[13px] text-[var(--status-success-text)] tabular-nums">
               <span className="flex items-center gap-1.5 font-medium">
                 <CheckCircle2 className="h-4 w-4" />
                 Cleared in {load.settleElapsedMs}ms
@@ -229,29 +233,31 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
             </div>
           )}
 
-          <div className="divide-y divide-[#1E222D] rounded-[6px] border border-[#1E222D] bg-[#171A22] px-3.5 text-[13px] tabular-nums">
+          <div className="divide-y divide-[var(--border-subtle)] rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-[13px] tabular-nums">
             <div className="flex justify-between py-2.5">
-              <span className="text-[#9CA3AF]">Carrier net</span>
-              <span className="font-medium text-[#F3F4F6]">
+              <span className="text-[var(--text-secondary)]">Carrier net</span>
+              <span className="font-medium text-[var(--text-primary)]">
                 {formatCkb(load.carrierNetCkb)} ({formatUsd(load.carrierNetCkb, load.usdPerCkb)})
               </span>
             </div>
             <div className="flex justify-between py-2.5">
-              <span className="text-[#9CA3AF]">Broker fee</span>
-              <span className="font-medium text-[#F3F4F6]">
+              <span className="text-[var(--text-secondary)]">Broker fee</span>
+              <span className="font-medium text-[var(--text-primary)]">
                 {formatCkb(load.brokerFeeCkb)} ({(load.brokerFeeBps / 100).toFixed(1)}%)
               </span>
             </div>
             <div className="flex justify-between py-2.5">
-              <span className="text-[#9CA3AF]">Detention</span>
-              <span className="font-medium text-[#F3F4F6]">{formatCkb(load.detentionTotalCkb)}</span>
+              <span className="text-[var(--text-secondary)]">Detention</span>
+              <span className="font-medium text-[var(--text-primary)]">
+                {formatCkb(load.detentionTotalCkb)}
+              </span>
             </div>
           </div>
         </CardContent>
       </Card>
 
       <div
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#1E222D] bg-[#0D0F14]/95 px-4 pt-3 backdrop-blur-md"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 px-4 pt-3 backdrop-blur-md"
         style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}
       >
         <div className="mx-auto max-w-md flex gap-2">
