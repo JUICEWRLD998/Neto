@@ -15,6 +15,9 @@ export interface PodCellPayload {
   paymentHash: string;
   preimage: string;
   podHash: string;
+  sealNumber?: string;
+  reeferTempF?: string;
+  inspectorName?: string;
   shipperPaidCkb: number;
   brokerFeeCkb: number;
   brokerFeeBps: number;
@@ -69,6 +72,9 @@ export function computePodBundleHash(
     corridor: payload.corridor,
     paymentHash: payload.paymentHash,
     preimage: payload.preimage,
+    sealNumber: payload.sealNumber ?? null,
+    reeferTempF: payload.reeferTempF ?? null,
+    inspectorName: payload.inspectorName ?? null,
     shipperPaidCkb: payload.shipperPaidCkb,
     brokerFeeCkb: payload.brokerFeeCkb,
     carrierNetCkb: payload.carrierNetCkb,

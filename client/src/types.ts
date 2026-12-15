@@ -33,6 +33,15 @@ export interface TimelineEvent {
   meta?: Record<string, string | number | boolean>;
 }
 
+export interface PodInspection {
+  sealNumber: string;
+  reeferTempF: string;
+  inspectorName: string;
+  condition: "INTACT" | "DAMAGED";
+  notes?: string;
+  inspectedAt: string;
+}
+
 export interface LoadRecord {
   id: string;
   reference: string;
@@ -64,6 +73,7 @@ export interface LoadRecord {
   ckbExplorerUrl: string | null;
   brokerAttackAttempts: number;
   lastAttackError: string | null;
+  inspection?: PodInspection | null;
   createdAt: string;
   updatedAt: string;
   ticks: DetentionTick[];
@@ -94,6 +104,9 @@ export interface PodReceipt {
   paymentHash: string;
   preimage: string;
   podHash?: string;
+  sealNumber?: string;
+  reeferTempF?: string;
+  inspectorName?: string;
   shipperPaidCkb: number;
   brokerFeeCkb: number;
   brokerFeeBps: number;
@@ -106,6 +119,26 @@ export interface PodReceipt {
   explorerUrl: string;
   settledAt: string;
   source: "REAL_PUDGE_P0_CELL" | "SIMULATED_P1_STUB" | "REAL_PUDGE_LIVE";
+}
+
+export interface TreasuryResponse {
+  engineMode: "P1_SANDBOX_STUB" | "LIVE_FIBER_TESTNET";
+  engineLabel: string;
+  network: string;
+  chain: {
+    tipBlockNumber: number | null;
+    rpcEndpoint: string;
+    wallets: Array<{
+      role: "shipper" | "broker" | "carrier";
+      name: string;
+      address: string;
+      onChainCkb: number;
+      explorerUrl: string;
+    }>;
+    fetchedAt: string;
+  };
+  nodes: NodeSummary[];
+  channels: ChannelSnapshot[];
 }
 
 export interface VerifiedOnChainPodCell {

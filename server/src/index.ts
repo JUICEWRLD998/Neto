@@ -1,6 +1,7 @@
 import cors from "@fastify/cors";
 import Fastify from "fastify";
 import { createPodCellMinter, verifyPodCellOnChain } from "./ckb/pod-cell.js";
+import { fetchChainTreasury } from "./ckb/treasury.js";
 import { NetoCoordinator } from "./engine.js";
 import { createSettlementGateway } from "./fiber/gateway.js";
 
@@ -43,6 +44,20 @@ app.get("/api/state", async () => {
 
 app.get("/api/receipts", async () => {
   return { receipts: coordinator.getSnapshot().receipts };
+});
+
+app.get<{ Querystring: { refresh?: string } }>("/api/treasury", async (request) => {
+  const force = request.query?.refresh === "1";
+  const chain = await fetchChainTreasury(force);
+  const snap = coordinator.getSnapshot();
+  return {
+    engineMode: snap.engineMode,
+    engineLabel: snap.engineLabel,
+    network: snap.network,
+    chain,
+    nodes: snap.nodes,
+    channels: snap.channels,
+  };
 });
 
 app.get<{ Params: { txHash: string } }>("/api/receipts/verify/:txHash", async (request, reply) => {
@@ -92,30 +107,58 @@ app.post("/api/channels/rebalance", async (_request, reply) => {
 
 app.post<{
   Body: {
+    reference?: string;
     origin?: string;
     destination?: string;
     equipment?: string;
+    shipperName?: string;
+    brokerName?: string;
+    carrierName?: string;
+    dockName?: string;
     carrierNetCkb?: number;
     brokerFeeBps?: number;
+    freeTimeSec?: number;
+    detentionRateCkbPerTick?: number;
+    dispatchImmediately?: boolean;
   };
 }>("/api/loads", async (request, reply) => {
-  const body = request.body ?? {};
-  const carrierNetCkb = Number(body.carrierNetCkb ?? 100);
-  const brokerFeeBps = Number(body.brokerFeeBps ?? 800);
-  if (!Number.isFinite(carrierNetCkb) || carrierNetCkb <= 0 || carrierNetCkb > 350) {
-    return reply.code(400).send({ error: "carrierNetCkb must be between 1 and 350" });
+  try {
+    const body = request.body ?? {};
+    const carrierNetCkb = Number(body.carrierNetCkb ?? 100);
+    const brokerFeeBps = Number(body.brokerFeeBps ?? 800);
+    const freeTimeSec = body.freeTimeSec !== undefined ? Number(body.freeTimeSec) : undefined;
+    const detentionRateCkbPerTick =
+      body.detentionRateCkbPerTick !== undefined
+        ? Number(body.detentionRateCkbPerTick)
+        : undefined;
+
+    if (!Number.isFinite(carrierNetCkb) || carrierNetCkb <= 0 || carrierNetCkb > 300) {
+      return reply.code(400).send({ error: "carrierNetCkb must be between 1 and 300 CKB" });
+    }
+    if (!Number.isFinite(brokerFeeBps) || brokerFeeBps < 100 || brokerFeeBps > 2000) {
+      return reply.code(400).send({ error: "brokerFeeBps must be between 100 (1%) and 2000 (20%)" });
+    }
+    let load = coordinator.createLoad({
+      reference: body.reference,
+      origin: body.origin?.trim() || "Chicago, IL",
+      destination: body.destination?.trim() || "Atlanta, GA",
+      equipment: body.equipment?.trim() || "53' Reefer (-10°F)",
+      shipperName: body.shipperName,
+      brokerName: body.brokerName,
+      carrierName: body.carrierName,
+      dockName: body.dockName,
+      carrierNetCkb,
+      brokerFeeBps,
+      freeTimeSec,
+      detentionRateCkbPerTick,
+    });
+    if (body.dispatchImmediately) {
+      load = await coordinator.dispatchAndLock(load.id);
+    }
+    return { load, state: coordinator.getSnapshot() };
+  } catch (err) {
+    return reply.code(400).send({ error: (err as Error).message });
   }
-  if (!Number.isFinite(brokerFeeBps) || brokerFeeBps < 100 || brokerFeeBps > 2000) {
-    return reply.code(400).send({ error: "brokerFeeBps must be between 100 (1%) and 2000 (20%)" });
-  }
-  const load = coordinator.createLoad({
-    origin: body.origin?.trim() || "Chicago, IL",
-    destination: body.destination?.trim() || "Atlanta, GA",
-    equipment: body.equipment?.trim() || "53' Reefer (-10°F)",
-    carrierNetCkb,
-    brokerFeeBps,
-  });
-  return { load, state: coordinator.getSnapshot() };
 });
 
 app.post<{ Params: { id: string } }>("/api/loads/:id/dispatch", async (request, reply) => {
@@ -145,9 +188,12 @@ app.post<{ Params: { id: string } }>("/api/loads/:id/arrive-dock", async (reques
   }
 });
 
-app.post<{ Params: { id: string } }>("/api/loads/:id/reveal-pod", async (request, reply) => {
+app.post<{
+  Params: { id: string };
+  Body: { sealNumber?: string; reeferTempF?: string; inspectorName?: string; notes?: string };
+}>("/api/loads/:id/reveal-pod", async (request, reply) => {
   try {
-    const load = await coordinator.revealPodAndSettle(request.params.id);
+    const load = await coordinator.revealPodAndSettle(request.params.id, request.body ?? {});
     return { load, state: coordinator.getSnapshot() };
   } catch (err) {
     return reply.code(400).send({ error: (err as Error).message });
@@ -163,9 +209,12 @@ app.post<{ Params: { id: string } }>("/api/loads/:id/release-key-only", async (r
   }
 });
 
-app.post<{ Params: { id: string } }>("/api/loads/:id/reject-load", async (request, reply) => {
+app.post<{
+  Params: { id: string };
+  Body: { reason?: string; inspectorName?: string };
+}>("/api/loads/:id/reject-load", async (request, reply) => {
   try {
-    const load = await coordinator.rejectDamagedLoad(request.params.id);
+    const load = await coordinator.rejectDamagedLoad(request.params.id, request.body ?? {});
     return { load, state: coordinator.getSnapshot() };
   } catch (err) {
     return reply.code(400).send({ error: (err as Error).message });

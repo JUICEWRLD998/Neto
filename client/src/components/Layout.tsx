@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Menu, X } from "lucide-react";
+import { Menu, Radio, X } from "lucide-react";
 import { NetoMark } from "@/components/NetoMark";
 import type { SystemSnapshot } from "@/types";
 import { cn } from "@/lib/utils";
@@ -16,43 +16,45 @@ export function Layout({ children, snapshot, connected }: LayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const navItems = [
-    { to: "/", label: "Overview" },
-    { to: "/live", label: "Dispatch Console" },
-    { to: "/receipts", label: "POD Verifier" },
+    { to: "/dispatch", label: "Shipments" },
+    { to: "/live", label: "Settlement Room" },
+    { to: "/treasury", label: "Treasury & Channels" },
+    { to: "/receipts", label: "Compliance Vault" },
   ];
 
   const isLive = snapshot?.engineMode === "LIVE_FIBER_TESTNET";
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[#f8f8f8] text-[#0a0a0a]">
+    <div className="min-h-[100dvh] flex flex-col bg-transparent text-[#F4F7FF]">
       <header
-        className="sticky top-0 z-30 border-b border-[#e6e6e6] bg-[#f8f8f8]"
+        className="sticky top-0 z-30 border-b border-slate-400/15 bg-[#050814]/82 backdrop-blur-xl"
         style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
       >
-        <div className="mx-auto flex h-12 max-w-[1280px] items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-7">
             <Link
               to="/"
-              className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-[#0a0a0a]"
+              className="flex items-center gap-2.5 font-display text-[17px] font-bold tracking-tight text-white"
               onClick={() => setMobileMenuOpen(false)}
             >
-              <NetoMark className="h-5 w-5" />
+              <NetoMark className="h-7 w-7" />
               <span>Neto</span>
             </Link>
 
-            <nav className="hidden items-center gap-1 sm:flex" aria-label="Primary">
+            <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
               {navItems.map((item) => {
                 const active =
-                  item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
+                  pathname === item.to ||
+                  (item.to === "/live" && pathname.startsWith("/loads/"));
                 return (
                   <Link
                     key={item.to}
                     to={item.to}
                     className={cn(
-                      "rounded-[6px] px-2.5 py-1 text-[13px] font-medium transition-colors",
+                      "rounded-[8px] px-3 py-1.5 text-[13px] font-medium transition-colors",
                       active
-                        ? "bg-[#e9e9e9] text-[#0a0a0a]"
-                        : "text-[#666666] hover:bg-[#eeeeee] hover:text-[#0a0a0a]"
+                        ? "bg-[#00E5FF]/12 text-[#67F0FF] ring-1 ring-inset ring-[#00E5FF]/30"
+                        : "text-[#98A9CC] hover:bg-slate-400/10 hover:text-white"
                     )}
                   >
                     {item.label}
@@ -63,31 +65,35 @@ export function Layout({ children, snapshot, connected }: LayoutProps) {
           </div>
 
           <div className="flex items-center gap-3">
-            {pathname !== "/" && (
-              <div
-                className={cn(
-                  "hidden items-center gap-2 rounded-[6px] border px-2.5 py-1 text-xs font-medium md:flex",
-                  isLive
-                    ? "border-[#b7efc5] bg-[#dcfae5] text-[#04250e]"
-                    : "border-[#f6d58e] bg-[#fffbeb] text-[#92400e]"
+            <Link
+              to="/treasury"
+              className={cn(
+                "hidden items-center gap-2 rounded-full border px-3 py-1 text-[12px] font-medium lg:inline-flex transition-colors",
+                isLive
+                  ? "border-[#00E599]/35 bg-[#00E599]/10 text-[#6BFFC8] hover:bg-[#00E599]/18"
+                  : "border-[#FFB020]/35 bg-[#FFB020]/10 text-[#FFD173]"
+              )}
+            >
+              <span className="relative flex h-2 w-2">
+                {connected && isLive && (
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#00E599] opacity-65" />
                 )}
-              >
                 <span
                   className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    connected && isLive ? "bg-[#15803d]" : "bg-[#b45309]"
+                    "relative inline-flex h-2 w-2 rounded-full",
+                    connected && isLive ? "bg-[#00E599]" : "bg-[#FFB020]"
                   )}
                 />
-                <span>{isLive ? "Live Fiber v0.10.1 · Pudge" : "Sandbox Replay · Pudge"}</span>
-              </div>
-            )}
+              </span>
+              <span>{isLive ? "Fiber v0.10.1 · Pudge Live" : "Offline Replay Mode"}</span>
+            </Link>
 
-            {pathname !== "/live" && (
+            {pathname === "/" && (
               <Link
-                to="/live"
-                className="neto-press hidden rounded-[6px] bg-[#141414] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#2a2a2a] sm:inline-flex"
+                to="/dispatch"
+                className="neto-press hidden rounded-[8px] bg-gradient-to-r from-[#00E5FF] to-[#38BDF8] px-3.5 py-1.5 text-[13px] font-semibold text-[#04101F] shadow-[0_0_20px_-6px_rgba(0,229,255,0.7)] hover:brightness-110 sm:inline-flex"
               >
-                Open Console
+                Launch Workspace
               </Link>
             )}
 
@@ -95,28 +101,28 @@ export function Layout({ children, snapshot, connected }: LayoutProps) {
               type="button"
               aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-[#d4d4d4] bg-white text-[#0a0a0a] sm:hidden"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-[8px] border border-slate-400/20 bg-[#0B1124] text-[#F4F7FF] md:hidden"
             >
               {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
           </div>
         </div>
 
-        {/* Clean mobile nav drawer */}
         {mobileMenuOpen && (
-          <div className="border-t border-[#e6e6e6] bg-white px-4 py-3 sm:hidden">
+          <div className="border-t border-slate-400/15 bg-[#080E20]/95 px-4 py-3 backdrop-blur-xl md:hidden">
             <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
               {navItems.map((item) => {
-                const active =
-                  item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
+                const active = pathname === item.to;
                 return (
                   <Link
                     key={item.to}
                     to={item.to}
                     onClick={() => setMobileMenuOpen(false)}
                     className={cn(
-                      "rounded-[6px] px-3 py-2.5 text-sm font-medium",
-                      active ? "bg-[#eeeeee] text-[#0a0a0a]" : "text-[#525252]"
+                      "rounded-[8px] px-3 py-2.5 text-[14px] font-medium",
+                      active
+                        ? "bg-[#00E5FF]/14 text-[#67F0FF]"
+                        : "text-[#B8C7E6] hover:bg-slate-400/10"
                     )}
                   >
                     {item.label}
@@ -131,17 +137,26 @@ export function Layout({ children, snapshot, connected }: LayoutProps) {
       <main className="flex-1">{children}</main>
 
       {!pathname.startsWith("/loads/") && (
-        <footer className="bg-[#f0f0f0]">
-          <div className="mx-auto flex max-w-[1280px] flex-col gap-2 px-4 py-4 text-[13px] text-[#525252] sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <footer className="border-t border-slate-400/12 bg-[#040712]/90">
+          <div className="mx-auto flex max-w-[1280px] flex-col gap-2 px-4 py-4 text-[13px] text-[#98A9CC] sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <span className="font-semibold text-[#0a0a0a]">Neto</span>
-              <span className="text-[#8a8a8a]">·</span>
-              <span>{snapshot?.engineLabel ?? "Fiber v0.10.1 + CKB Pudge Testnet"}</span>
-              <span className="text-[#8a8a8a]">·</span>
-              <span>Testnet display scale: 1 CKB = ${snapshot?.usdPerCkb ?? 15} USD eq.</span>
+              <span className="inline-flex items-center gap-1.5 font-display font-semibold text-white">
+                <Radio className="h-3.5 w-3.5 text-[#00E5FF]" />
+                Neto
+              </span>
+              <span className="text-slate-600">·</span>
+              <span>
+                {isLive
+                  ? "Live Fiber Network v0.10.1 · CKB Pudge Testnet"
+                  : snapshot?.engineLabel ?? "Fiber v0.10.1 + CKB Pudge Testnet"}
+              </span>
+              <span className="text-slate-600">·</span>
+              <span className="tabular-nums">
+                Testnet USD display rate: 1 CKB = ${snapshot?.usdPerCkb ?? 15}
+              </span>
             </div>
-            <div className="text-[13px] text-[#525252] tabular-nums">
-              {snapshot?.demoClockLabel ?? "Accelerated Demo Clock (5s = 2h free time)"}
+            <div className="text-[13px] text-[#7F91B5]">
+              FMCSA 49 CFR § 371.3 · Non-custodial 3-hop freight clearing
             </div>
           </div>
         </footer>
