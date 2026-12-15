@@ -160,7 +160,7 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
                 return (
                   <tr
                     key={node.role}
-                    className="hover:bg-[var(--bg-elevated)]/60 transition-colors"
+                    className="hover:bg-[var(--bg-elevated)] transition-colors"
                   >
                     <td className="px-5 py-3.5">
                       <div className="font-medium text-[var(--text-primary)]">{node.name}</div>

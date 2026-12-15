@@ -189,7 +189,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
           )}
 
           {onChainResult && (
-            <div className="rounded-[8px] border border-[var(--status-success-border)] bg-[var(--status-success-bg)]/50 p-4 space-y-3 text-[13px]">
+            <div className="rounded-[8px] border border-[var(--status-success-border)] bg-[var(--status-success-bg)] p-4 space-y-3 text-[13px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="settled">

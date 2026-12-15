@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { LoadRecord, SystemSnapshot, TreasuryResponse, VerifiedOnChainPodCell } from "@/types";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -9,9 +9,19 @@ async function postJson<T>(url: string, body?: unknown): Promise<T> {
     headers: { "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : "{}",
   });
-  const data = await res.json();
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  try {
+    data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    // non-json proxy error
+  }
   if (!res.ok) {
-    throw new Error(data.error ?? `Request failed (${res.status})`);
+    throw new Error(
+      typeof data.error === "string"
+        ? data.error
+        : `API request failed (${res.status}) — verify the Neto server is running on port 4000`
+    );
   }
   return data as T;
 }
@@ -19,12 +29,20 @@ async function postJson<T>(url: string, body?: unknown): Promise<T> {
 export const netoApi = {
   getState: async (): Promise<SystemSnapshot> => {
     const res = await fetch(`${API_BASE}/api/state`);
-    if (!res.ok) throw new Error(`Failed to fetch state (${res.status})`);
+    if (!res.ok) {
+      throw new Error(
+        `Unable to reach Neto API (${res.status}). Ensure the backend server is running on port 4000.`
+      );
+    }
     return (await res.json()) as SystemSnapshot;
   },
   getTreasury: async (refresh = false): Promise<TreasuryResponse> => {
     const res = await fetch(`${API_BASE}/api/treasury${refresh ? "?refresh=1" : ""}`);
-    if (!res.ok) throw new Error(`Failed to fetch treasury (${res.status})`);
+    if (!res.ok) {
+      throw new Error(
+        `Unable to fetch treasury (${res.status}). Ensure the Neto API server is running on port 4000.`
+      );
+    }
     return (await res.json()) as TreasuryResponse;
   },
   verifyPodCell: async (txHash: string): Promise<VerifiedOnChainPodCell> => {
@@ -84,21 +102,38 @@ export function useNetoStream() {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const refresh = useCallback(async () => {
+    try {
+      const s = await netoApi.getState();
+      setSnapshot(s);
+      setConnected(true);
+      setError(null);
+    } catch (err) {
+      setConnected(false);
+      setError((err as Error).message);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     let source: EventSource | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
 
-    netoApi
-      .getState()
-      .then((s) => {
-        if (active) {
-          setSnapshot(s);
-          setError(null);
-        }
-      })
-      .catch((err) => {
-        if (active) setError((err as Error).message);
-      });
+    const loadOnce = async () => {
+      try {
+        const s = await netoApi.getState();
+        if (!active) return;
+        setSnapshot(s);
+        setConnected(true);
+        setError(null);
+      } catch (err) {
+        if (!active) return;
+        setConnected(false);
+        setError((err as Error).message);
+      }
+    };
+
+    void loadOnce();
 
     source = new EventSource(`${API_BASE}/api/stream`);
     source.addEventListener("state", (event) => {
@@ -113,17 +148,31 @@ export function useNetoStream() {
       }
     });
     source.onopen = () => {
-      if (active) setConnected(true);
+      if (!active) return;
+      setConnected(true);
+      setError(null);
+      void loadOnce();
     };
     source.onerror = () => {
-      if (active) setConnected(false);
+      if (!active) return;
+      setConnected(false);
     };
+
+    // Auto-recover every 4s if initial connection failed while backend was starting
+    pollTimer = setInterval(() => {
+      if (!active) return;
+      setSnapshot((cur) => {
+        if (!cur) void loadOnce();
+        return cur;
+      });
+    }, 4000);
 
     return () => {
       active = false;
+      if (pollTimer) clearInterval(pollTimer);
       source?.close();
     };
   }, []);
 
-  return { snapshot, setSnapshot, connected, error };
+  return { snapshot, setSnapshot, connected, error, refresh };
 }

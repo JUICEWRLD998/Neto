@@ -8,7 +8,8 @@
 }
 
 /* Light Mode Tokens (Crisp Slate / White) */
-:root {
+:root,
+:root[data-theme="light"] {
   --bg-canvas: #f8fafc;
   --bg-sidebar: #ffffff;
   --bg-surface: #ffffff;
@@ -25,7 +26,8 @@
 
   --accent: #2563eb;
   --accent-hover: #1d4ed8;
-  --accent-soft: rgba(37, 99, 235, 0.1);
+  --accent-soft: #eff6ff;
+  --accent-border: #bfdbfe;
   --accent-text: #1d4ed8;
 
   --status-success: #16a34a;
@@ -52,7 +54,8 @@
 }
 
 /* Dark Mode Tokens (Calm Charcoal) */
-.dark {
+.dark,
+:root[data-theme="dark"] {
   --bg-canvas: #090a0d;
   --bg-sidebar: #0d0f14;
   --bg-surface: #111319;
@@ -70,6 +73,7 @@
   --accent: #3b82f6;
   --accent-hover: #2563eb;
   --accent-soft: rgba(59, 130, 246, 0.14);
+  --accent-border: rgba(59, 130, 246, 0.35);
   --accent-text: #93c5fd;
 
   --status-success: #22c55e;

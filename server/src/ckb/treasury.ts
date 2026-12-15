@@ -45,6 +45,13 @@ function loadLocalWallets(): SavedWalletEntry[] {
   return [];
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+
 async function fetchTipBlockNumber(): Promise<{ tip: number | null; endpoint: string }> {
   for (const endpoint of [PUDGE_RPC_PRIMARY, PUDGE_RPC_FALLBACK]) {
     try {
@@ -57,7 +64,7 @@ async function fetchTipBlockNumber(): Promise<{ tip: number | null; endpoint: st
           method: "get_tip_block_number",
           params: [],
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(7000),
       });
       if (!res.ok) continue;
       const json = (await res.json()) as { result?: string };
@@ -78,53 +85,74 @@ export async function fetchChainTreasury(force = false): Promise<ChainTreasurySn
     return cachedSnapshot.data;
   }
 
-  const [{ tip, endpoint }, savedWallets] = await Promise.all([
-    fetchTipBlockNumber(),
-    Promise.resolve(loadLocalWallets()),
-  ]);
+  try {
+    const [{ tip, endpoint }, savedWallets] = await Promise.all([
+      fetchTipBlockNumber(),
+      Promise.resolve(loadLocalWallets()),
+    ]);
 
-  const wallets: WalletTreasuryInfo[] = [];
+    const wallets: WalletTreasuryInfo[] = [];
 
-  if (savedWallets.length > 0) {
-    const client = new ccc.ClientPublicTestnet();
-    const balances = await Promise.all(
-      savedWallets.map(async (w) => {
-        try {
-          const bal = await client.getBalance([
-            ccc.Script.from({
-              codeHash: w.lockScript.codeHash,
-              hashType: w.lockScript.hashType,
-              args: w.lockScript.args,
-            }),
-          ]);
-          return Number(bal) / 1e8;
-        } catch {
-          return 0;
-        }
-      })
-    );
+    if (savedWallets.length > 0) {
+      let client: ccc.ClientPublicTestnet | null = null;
+      try {
+        client = new ccc.ClientPublicTestnet();
+      } catch {
+        client = null;
+      }
 
-    savedWallets.forEach((w, idx) => {
-      wallets.push({
-        role: w.id,
-        name: w.name,
-        address: w.address,
-        onChainCkb: Number(balances[idx].toFixed(2)),
-        explorerUrl: `https://pudge.explorer.nervos.org/address/${w.address}`,
+      const balances = await Promise.all(
+        savedWallets.map(async (w) => {
+          if (!client) return 0;
+          try {
+            const bal = await withTimeout(
+              client.getBalance([
+                ccc.Script.from({
+                  codeHash: w.lockScript.codeHash,
+                  hashType: w.lockScript.hashType,
+                  args: w.lockScript.args,
+                }),
+              ]),
+              7000,
+              0n
+            );
+            return Number(bal) / 1e8;
+          } catch {
+            return 0;
+          }
+        })
+      );
+
+      savedWallets.forEach((w, idx) => {
+        wallets.push({
+          role: w.id,
+          name: w.name,
+          address: w.address,
+          onChainCkb: Number(balances[idx].toFixed(2)),
+          explorerUrl: `https://pudge.explorer.nervos.org/address/${w.address}`,
+        });
       });
-    });
+    }
+
+    const data: ChainTreasurySnapshot = {
+      tipBlockNumber: tip,
+      rpcEndpoint: endpoint,
+      wallets,
+      fetchedAt: new Date().toISOString(),
+    };
+
+    cachedSnapshot = {
+      data,
+      expiresAt: Date.now() + 20_000,
+    };
+    return data;
+  } catch {
+    if (cachedSnapshot) return cachedSnapshot.data;
+    return {
+      tipBlockNumber: null,
+      rpcEndpoint: PUDGE_RPC_PRIMARY,
+      wallets: [],
+      fetchedAt: new Date().toISOString(),
+    };
   }
-
-  const data: ChainTreasurySnapshot = {
-    tipBlockNumber: tip,
-    rpcEndpoint: endpoint,
-    wallets,
-    fetchedAt: new Date().toISOString(),
-  };
-
-  cachedSnapshot = {
-    data,
-    expiresAt: Date.now() + 20_000, // 20s cache so UI stays snappy
-  };
-  return data;
 }

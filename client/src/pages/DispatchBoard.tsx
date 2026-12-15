@@ -287,7 +287,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                 filteredLoads.map((load: LoadRecord) => (
                   <tr
                     key={load.id}
-                    className="hover:bg-[var(--bg-elevated)]/60 transition-colors"
+                    className="hover:bg-[var(--bg-elevated)] transition-colors"
                   >
                     <td className="px-5 py-3.5">
                       <div className="font-medium text-[var(--text-primary)]">#{load.id}</div>

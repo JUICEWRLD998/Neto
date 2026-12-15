@@ -9,7 +9,7 @@ const badgeVariants = cva(
       variant: {
         neutral:
           "border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]",
-        held: "border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent-text)]",
+        held: "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]",
         detention:
           "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning-text)]",
         settled:
