@@ -33,10 +33,17 @@ pnpm dev:client   # React + Tailwind v4 + Vite UI on http://127.0.0.1:5173
 
 When the 3 local `fnn v0.10.1` nodes are running, the server automatically connects in **`LIVE_FIBER_TESTNET`** mode. If nodes are offline, it activates an explicitly labelled `Sandbox Replay` fallback (never silently mocked).
 
-### 2. Run Automated Tests & Live Pudge Integration Smoke
+### 2. Run Automated Tests, Non-Custodial Own-Node Settle & Pudge Smoke
 
 ```powershell
-pnpm test           # Unit + state-machine + vault isolation + detention meter tests
+pnpm test           # Unit + state-machine + vault isolation + detention + own-node tests
 pnpm smoke:testnet  # Live 3-hop Hold + Detention + Settle + Cancel cycle -> evidence/pudge-run.json
 pnpm p0:spike       # Full channel-open + CKB L1 POD Receipt Cell spike -> evidence/p0-spike-proof.json
+
+# Non-custodial Carrier settlement directly on your own fnn v0.10.1 node:
+node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --api http://127.0.0.1:4000 --load NT-4091
 ```
+
+Verified live CKB Pudge Testnet FMCSA 49 CFR 371.3 POD Receipt Cells (independently decodable in `/receipts` via `https://testnet.ckb.dev/rpc`):
+- P0 Proof Cell: [`0xd30bda9b...fba0a57`](https://pudge.explorer.nervos.org/transaction/0xd30bda9b1d0b05ef303fb51757183d87a4253f517e5ed96c06f491943fba0a57)
+- P3 Live App Cell: [`0xd8d21a98...14db6f`](https://pudge.explorer.nervos.org/transaction/0xd8d21a98bc702624cca54eeec3b6fa68e483a1679b6737b48a2a434b2714db6f)

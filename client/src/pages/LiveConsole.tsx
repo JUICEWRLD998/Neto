@@ -4,14 +4,17 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Copy,
   ExternalLink,
   KeyRound,
   Lock,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  Terminal,
   Truck,
   Warehouse,
+  X,
   XCircle,
   Zap,
 } from "lucide-react";
@@ -49,6 +52,13 @@ function statusBadge(status: LoadStatus) {
 export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [ownNodeOpen, setOwnNodeOpen] = useState(false);
+  const [ownNodeHandoff, setOwnNodeHandoff] = useState<{
+    paymentHash: string;
+    preimage: string;
+    cliCommand: string;
+  } | null>(null);
+  const [copiedCmd, setCopiedCmd] = useState(false);
 
   if (!snapshot) {
     return (
@@ -122,6 +132,17 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setOwnNodeHandoff(null);
+              setOwnNodeOpen(true);
+            }}
+          >
+            <Terminal className="h-3.5 w-3.5" />
+            Settle with Own fnn Node
+          </Button>
           <Link to={`/loads/${load.id}`}>
             <Button variant="secondary" size="sm">
               Single-Role Mobile Views
@@ -603,6 +624,90 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
           )}
         </CardContent>
       </Card>
+      {/* Non-Custodial Own-Node Carrier Settle Modal */}
+      {ownNodeOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4">
+          <div className="w-full max-w-xl rounded-xl border border-zinc-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <Terminal className="h-4 w-4 text-zinc-900" />
+                <h2 className="text-sm font-semibold text-zinc-950">
+                  Non-Custodial Carrier Settlement (Own fnn v0.10.1 Node)
+                </h2>
+              </div>
+              <button
+                onClick={() => setOwnNodeOpen(false)}
+                className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-4 p-5 text-xs text-zinc-600">
+              <p className="leading-relaxed">
+                In production, carriers run their own self-custodial <code className="font-mono">fnn</code>{" "}
+                node and never share private keys with Neto. The Receiving Dock releases preimage{" "}
+                <code className="font-mono">R</code> directly to the driver, who executes{" "}
+                <code className="font-mono">settle_invoice(H, R)</code> locally:
+              </p>
+
+              <div className="rounded-lg border border-zinc-200 bg-zinc-950 p-3.5 font-mono text-[11px] text-zinc-100 overflow-x-auto">
+                {ownNodeHandoff?.cliCommand ??
+                  (load.paymentHash && load.preimageRevealed
+                    ? `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash ${load.paymentHash} --preimage ${load.preimageRevealed}`
+                    : `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --api http://127.0.0.1:4000 --load ${load.id}`)}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      const cmd =
+                        ownNodeHandoff?.cliCommand ??
+                        (load.paymentHash && load.preimageRevealed
+                          ? `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash ${load.paymentHash} --preimage ${load.preimageRevealed}`
+                          : `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --api http://127.0.0.1:4000 --load ${load.id}`);
+                      void navigator.clipboard?.writeText(cmd);
+                      setCopiedCmd(true);
+                      setTimeout(() => setCopiedCmd(false), 1800);
+                    }}
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    {copiedCmd ? "Copied Command" : "Copy CLI Command"}
+                  </Button>
+
+                  {inFlight && (
+                    <Button
+                      size="sm"
+                      variant="emerald"
+                      disabled={busyAction !== null}
+                      onClick={async () => {
+                        setBusyAction("release-key");
+                        try {
+                          const res = await netoApi.releaseKeyOnly(load.id);
+                          setOwnNodeHandoff(res.handoff);
+                          onSnapshot(res.state);
+                        } catch (err) {
+                          setActionError((err as Error).message);
+                        } finally {
+                          setBusyAction(null);
+                        }
+                      }}
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      Release Secret R (No Hosted Settle)
+                    </Button>
+                  )}
+                </div>
+                <Button size="sm" variant="ghost" onClick={() => setOwnNodeOpen(false)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

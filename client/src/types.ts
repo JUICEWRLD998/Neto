@@ -93,6 +93,7 @@ export interface PodReceipt {
   proto: string;
   paymentHash: string;
   preimage: string;
+  podHash?: string;
   shipperPaidCkb: number;
   brokerFeeCkb: number;
   brokerFeeBps: number;
@@ -101,9 +102,42 @@ export interface PodReceipt {
   detentionTotalCkb: number;
   txHash: string;
   blockHash: string | null;
+  txStatus?: "pending" | "proposed" | "committed" | "simulated";
   explorerUrl: string;
   settledAt: string;
   source: "REAL_PUDGE_P0_CELL" | "SIMULATED_P1_STUB" | "REAL_PUDGE_LIVE";
+}
+
+export interface VerifiedOnChainPodCell {
+  txHash: string;
+  txStatus: string;
+  blockHash: string | null;
+  cellIndex: number;
+  capacityCkb: number;
+  lockScript: {
+    code_hash: string;
+    hash_type: string;
+    args: string;
+  };
+  payload: {
+    proto: string;
+    loadId: string;
+    corridor: string;
+    paymentHash: string;
+    preimage: string;
+    podHash?: string;
+    shipperPaidCkb: number;
+    brokerFeeCkb: number;
+    brokerFeeBps: number;
+    carrierNetCkb: number;
+    detentionTicks: number;
+    detentionTotalCkb: number;
+    settledAt: string;
+  };
+  sha256Valid: boolean;
+  recomputedHash: string;
+  explorerUrl: string;
+  rpcEndpoint: string;
 }
 
 export interface NodeSummary {
