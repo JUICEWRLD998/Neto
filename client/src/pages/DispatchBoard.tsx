@@ -4,7 +4,7 @@ import { ArrowRight, ExternalLink, Lock, Plus, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
 import { cn, formatCkb, formatUsd, shortHash } from "@/lib/utils";
 import type { LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
@@ -14,20 +14,20 @@ interface DispatchBoardProps {
   onSnapshot: (snap: SystemSnapshot) => void;
 }
 
-const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1];
+const EASE_OUT: [number, number, number, number] = [0.2, 0, 0, 1];
 
 const LANE_PRESETS = [
   {
-    label: "Chicago → Atlanta (Reefer)",
+    label: "Chicago → Atlanta",
     origin: "Chicago, IL",
     destination: "Atlanta, GA",
-    equipment: "53' Reefer (-10°F)",
+    equipment: "53' Reefer",
     dockName: "Peachtree Cold Storage · Bay B-14",
     carrierNetCkb: 100,
     brokerFeeBps: 800,
   },
   {
-    label: "Dallas → Memphis (Dry Van)",
+    label: "Dallas → Memphis",
     origin: "Dallas, TX",
     destination: "Memphis, TN",
     equipment: "53' Dry Van",
@@ -36,7 +36,7 @@ const LANE_PRESETS = [
     brokerFeeBps: 600,
   },
   {
-    label: "Los Angeles → Phoenix (Flatbed)",
+    label: "Los Angeles → Phoenix",
     origin: "Los Angeles, CA",
     destination: "Phoenix, AZ",
     equipment: "48' Flatbed",
@@ -45,10 +45,10 @@ const LANE_PRESETS = [
     brokerFeeBps: 750,
   },
   {
-    label: "Jakarta → Surabaya (Cold Chain)",
+    label: "Jakarta → Surabaya",
     origin: "Jakarta, ID",
     destination: "Surabaya, ID",
-    equipment: "20' Reefer Ekspedisi",
+    equipment: "20' Reefer",
     dockName: "Tanjung Perak Cold Hub · Bay 4",
     carrierNetCkb: 50,
     brokerFeeBps: 500,
@@ -62,11 +62,11 @@ function loadStatusBadge(status: LoadStatus) {
     case "DRAFT":
       return <Badge variant="neutral">Draft</Badge>;
     case "LOCKED":
-      return <Badge variant="held">Escrow locked</Badge>;
+      return <Badge variant="held">In escrow</Badge>;
     case "AT_DOCK":
       return <Badge variant="held">At dock</Badge>;
     case "DETENTION":
-      return <Badge variant="detention">Detention live</Badge>;
+      return <Badge variant="detention">Detention</Badge>;
     case "SETTLED":
       return <Badge variant="settled">Settled</Badge>;
     case "CANCELLED":
@@ -108,14 +108,12 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
       receipts
         .filter((r) => r.source === "REAL_PUDGE_P0_CELL")
         .reduce((s, r) => s + r.detentionTotalCkb, 0);
-    const blockedTheftCount = loads.reduce((s, l) => s + l.brokerAttackAttempts, 0);
 
     return {
       activeEscrowCkb,
       settledVolumeCkb,
       settledCount,
       liveDetentionCkb,
-      blockedTheftCount,
     };
   }, [loads, receipts]);
 
@@ -167,78 +165,62 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
   };
 
   return (
-    <div className="mx-auto max-w-[1280px] px-4 py-7 sm:px-6 space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mx-auto max-w-[1160px] px-4 py-8 sm:px-8 space-y-6">
+      {/* Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-display text-3xl font-bold tracking-[-0.03em] text-white">
-            Freight Shipments
-          </h1>
-          <p className="mt-1 text-[15px] text-[#98A9CC]">
-            Dispatch three-hop Fiber escrows, monitor live dock detention, and audit FMCSA 49 CFR §
-            371.3 settlement cells.
+          <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[#F3F4F6]">Shipments</h1>
+          <p className="mt-1 text-[14px] text-[#9CA3AF]">
+            Dispatch loads, track escrow status, and inspect on-chain receipts.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
-          <Link to="/treasury">
-            <Button variant="secondary" size="md">
-              Channel Liquidity
-            </Button>
-          </Link>
-          <Button size="md" onClick={() => setDrawerOpen(true)}>
-            <Plus className="h-4 w-4" />
-            New Freight Load
-          </Button>
-        </div>
+        <Button size="md" onClick={() => setDrawerOpen(true)}>
+          <Plus className="h-4 w-4" />
+          New load
+        </Button>
       </div>
 
-      {/* Luminous Chromatic Telemetry KPI Grid */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 tabular-nums">
-        <div className="neto-glass relative overflow-hidden rounded-[12px] p-4">
-          <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#00E599] to-[#10B981]" />
-          <div className="text-[13px] font-medium text-[#98A9CC]">Cleared on Pudge Testnet</div>
-          <div className="mt-2 font-display text-2xl font-bold text-white">
+      {/* Calm 4-column KPI strip */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 tabular-nums">
+        <div className="rounded-[10px] border border-[#1E222D] bg-[#111319] p-4">
+          <div className="text-[12px] text-[#9CA3AF]">Settled volume</div>
+          <div className="mt-1.5 text-xl font-semibold text-[#F3F4F6]">
             {formatCkb(metrics.settledVolumeCkb)}
           </div>
-          <div className="mt-1 text-[13px] font-medium text-[#00E599]">
-            {formatUsd(metrics.settledVolumeCkb, usdScale)} · {metrics.settledCount} CKB cells
+          <div className="mt-0.5 text-[12px] text-[#6B7280]">
+            {formatUsd(metrics.settledVolumeCkb, usdScale)} · {metrics.settledCount} receipts
           </div>
         </div>
 
-        <div className="neto-glass relative overflow-hidden rounded-[12px] p-4">
-          <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#00E5FF] to-[#38BDF8]" />
-          <div className="text-[13px] font-medium text-[#98A9CC]">Active In-Transit Escrow</div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#67F0FF]">
+        <div className="rounded-[10px] border border-[#1E222D] bg-[#111319] p-4">
+          <div className="text-[12px] text-[#9CA3AF]">In escrow</div>
+          <div className="mt-1.5 text-xl font-semibold text-[#F3F4F6]">
             {formatCkb(metrics.activeEscrowCkb)}
           </div>
-          <div className="mt-1 text-[13px] text-[#98A9CC]">0.00 CKB broker custody</div>
+          <div className="mt-0.5 text-[12px] text-[#6B7280]">0 CKB broker custody</div>
         </div>
 
-        <div className="neto-glass relative overflow-hidden rounded-[12px] p-4">
-          <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#FFB020] to-[#F97316]" />
-          <div className="text-[13px] font-medium text-[#98A9CC]">Detention Streamed Live</div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#FFD173]">
+        <div className="rounded-[10px] border border-[#1E222D] bg-[#111319] p-4">
+          <div className="text-[12px] text-[#9CA3AF]">Detention paid</div>
+          <div className="mt-1.5 text-xl font-semibold text-[#F3F4F6]">
             {formatCkb(metrics.liveDetentionCkb)}
           </div>
-          <div className="mt-1 text-[13px] text-[#98A9CC]">0% broker skim · direct keysend</div>
+          <div className="mt-0.5 text-[12px] text-[#6B7280]">Direct to carrier</div>
         </div>
 
-        <div className="neto-glass relative overflow-hidden rounded-[12px] p-4">
-          <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#6366F1] to-[#A855F7]" />
-          <div className="text-[13px] font-medium text-[#98A9CC]">Fiber Nodes &amp; Channels</div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#C7D2FE]">
-            {snapshot?.channels.length ?? 3} Ready
+        <div className="rounded-[10px] border border-[#1E222D] bg-[#111319] p-4">
+          <div className="text-[12px] text-[#9CA3AF]">Payment channels</div>
+          <div className="mt-1.5 text-xl font-semibold text-[#F3F4F6]">
+            {snapshot?.channels.length ?? 3} active
           </div>
-          <div className="mt-1 text-[13px] text-[#98A9CC]">
-            {metrics.blockedTheftCount} custody audits verified
-          </div>
+          <div className="mt-0.5 text-[12px] text-[#6B7280]">Fiber v0.10.1</div>
         </div>
       </div>
 
-      {/* Filter Tabs + Shipments Table */}
+      {/* Filter Bar + Table */}
       <Card className="overflow-hidden">
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E222D] px-5 py-3">
+          <div className="flex items-center gap-1">
             {(
               [
                 { id: "all", label: `All (${loads.length})` },
@@ -252,7 +234,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                 },
                 {
                   id: "draft",
-                  label: `Draft / Cancelled (${loads.filter((l) => l.status === "DRAFT" || l.status === "CANCELLED").length})`,
+                  label: `Draft (${loads.filter((l) => l.status === "DRAFT" || l.status === "CANCELLED").length})`,
                 },
               ] as const
             ).map((tab) => (
@@ -261,106 +243,86 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                 type="button"
                 onClick={() => setFilter(tab.id)}
                 className={cn(
-                  "rounded-[8px] px-3 py-1.5 text-[13px] font-medium transition-colors cursor-pointer",
+                  "rounded-[6px] px-2.5 py-1 text-[13px] font-medium transition-colors cursor-pointer",
                   filter === tab.id
-                    ? "bg-[#00E5FF]/15 text-[#67F0FF] ring-1 ring-inset ring-[#00E5FF]/35"
-                    : "text-[#98A9CC] hover:bg-slate-400/10 hover:text-white"
+                    ? "bg-[#1D212B] text-[#F3F4F6]"
+                    : "text-[#9CA3AF] hover:text-[#F3F4F6]"
                 )}
               >
                 {tab.label}
               </button>
             ))}
           </div>
-
-          <span className="text-[13px] text-[#98A9CC]">
-            Open any shipment to launch its 4-party optical settlement room
-          </span>
-        </CardHeader>
+        </div>
 
         <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full border-collapse text-left text-[14px] tabular-nums">
+          <table className="w-full border-collapse text-left text-[13px] tabular-nums">
             <thead>
-              <tr className="border-b border-slate-400/15 bg-[#070C1B]/80 text-[13px] font-medium text-[#98A9CC]">
-                <th className="px-4 py-3">Shipment / BOL</th>
-                <th className="px-4 py-3">Lane &amp; Equipment</th>
-                <th className="px-4 py-3 text-right">Carrier Net</th>
-                <th className="px-4 py-3 text-right">Broker Hop</th>
-                <th className="px-4 py-3 text-right">Detention</th>
-                <th className="px-4 py-3">Escrow Status</th>
-                <th className="px-4 py-3 text-right">Action</th>
+              <tr className="border-b border-[#1E222D] bg-[#171A22] text-[#9CA3AF]">
+                <th className="px-5 py-3 font-medium">Load</th>
+                <th className="px-5 py-3 font-medium">Route</th>
+                <th className="px-5 py-3 text-right font-medium">Carrier net</th>
+                <th className="px-5 py-3 text-right font-medium">Broker fee</th>
+                <th className="px-5 py-3 text-right font-medium">Detention</th>
+                <th className="px-5 py-3 font-medium">Status</th>
+                <th className="px-5 py-3 text-right font-medium" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-400/12">
+            <tbody className="divide-y divide-[#1E222D]">
               {filteredLoads.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-[14px] text-[#98A9CC]">
-                    No shipments match this filter. Click{" "}
-                    <strong className="text-white">New Freight Load</strong> to dispatch one live on
-                    Fiber.
+                  <td colSpan={7} className="px-5 py-10 text-center text-[13px] text-[#9CA3AF]">
+                    No shipments in this view.
                   </td>
                 </tr>
               ) : (
                 filteredLoads.map((load: LoadRecord) => (
-                  <tr key={load.id} className="hover:bg-slate-400/5 transition-colors">
-                    <td className="px-4 py-3.5">
-                      <div className="font-display font-semibold text-white">#{load.id}</div>
-                      <div className="font-mono text-[12px] text-[#98A9CC]">{load.reference}</div>
+                  <tr key={load.id} className="hover:bg-[#171A22]/60 transition-colors">
+                    <td className="px-5 py-3.5">
+                      <div className="font-medium text-[#F3F4F6]">#{load.id}</div>
+                      <div className="text-[12px] text-[#6B7280]">{load.reference}</div>
                     </td>
-                    <td className="px-4 py-3.5">
-                      <div className="font-semibold text-white">
+                    <td className="px-5 py-3.5">
+                      <div className="font-medium text-[#F3F4F6]">
                         {load.origin} → {load.destination}
                       </div>
-                      <div className="text-[13px] text-[#98A9CC]">
-                        {load.equipment} · {load.dockName}
-                      </div>
+                      <div className="text-[12px] text-[#6B7280]">{load.equipment}</div>
                     </td>
-                    <td className="px-4 py-3.5 text-right font-semibold text-white">
+                    <td className="px-5 py-3.5 text-right font-medium text-[#F3F4F6]">
                       {formatCkb(load.carrierNetCkb)}
-                      <div className="text-[12px] font-normal text-[#98A9CC]">
+                      <div className="text-[12px] font-normal text-[#6B7280]">
                         {formatUsd(load.carrierNetCkb, usdScale)}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-right text-[#C7D2FE]">
+                    <td className="px-5 py-3.5 text-right text-[#F3F4F6]">
                       {formatCkb(load.brokerFeeCkb)}
-                      <div className="text-[12px] text-[#98A9CC]">
-                        {(load.brokerFeeBps / 100).toFixed(1)}% disclosed
+                      <div className="text-[12px] text-[#6B7280]">
+                        {(load.brokerFeeBps / 100).toFixed(1)}%
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-right">
-                      <span
-                        className={cn(
-                          "font-semibold",
-                          load.detentionTotalCkb > 0 ? "text-[#FFD173]" : "text-[#98A9CC]"
-                        )}
-                      >
-                        {load.detentionTotalCkb > 0
-                          ? `+${formatCkb(load.detentionTotalCkb)}`
-                          : "0 CKB"}
-                      </span>
-                      <div className="text-[12px] text-[#98A9CC]">
-                        {load.detentionTicksCount} ticks
-                      </div>
+                    <td className="px-5 py-3.5 text-right text-[#9CA3AF]">
+                      {load.detentionTotalCkb > 0 ? `+${formatCkb(load.detentionTotalCkb)}` : "—"}
                     </td>
-                    <td className="px-4 py-3.5">
-                      <div className="flex flex-col items-start gap-1.5">
+                    <td className="px-5 py-3.5">
+                      <div className="flex flex-col items-start gap-1">
                         {loadStatusBadge(load.status)}
                         {load.ckbReceiptTxHash && load.ckbExplorerUrl && (
                           <a
                             href={load.ckbExplorerUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 font-mono text-[12px] text-[#67F0FF] hover:underline"
+                            className="inline-flex items-center gap-1 font-mono text-[12px] text-[#93C5FD] hover:underline"
                           >
-                            Cell {shortHash(load.ckbReceiptTxHash, 8, 4)}
+                            <code>{shortHash(load.ckbReceiptTxHash, 6, 4)}</code>
                             <ExternalLink className="h-3 w-3" />
                           </a>
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-right">
+                    <td className="px-5 py-3.5 text-right">
                       <Link to={`/live?load=${load.id}`}>
                         <Button variant="secondary" size="sm">
-                          Open Room
+                          Open
                           <ArrowRight className="h-3.5 w-3.5" />
                         </Button>
                       </Link>
@@ -373,15 +335,15 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
         </CardContent>
       </Card>
 
-      {/* Modal: Dispatch New Freight Load */}
+      {/* Create Load Modal */}
       <AnimatePresence>
         {drawerOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.16, ease: EASE_OUT }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#02050F]/80 p-4 backdrop-blur-md"
+            transition={{ duration: 0.15, ease: EASE_OUT }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
             onClick={(e) => {
               if (e.target === e.currentTarget) setDrawerOpen(false);
             }}
@@ -390,94 +352,85 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
               role="dialog"
               aria-modal="true"
               aria-labelledby="new-load-title"
-              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, transform: "scale(0.96)" }}
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, transform: "scale(0.97)" }}
               animate={{ opacity: 1, transform: "scale(1)" }}
-              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, transform: "scale(0.96)" }}
-              transition={{ duration: 0.2, ease: EASE_OUT }}
-              className="neto-glass neto-glow-cyan w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-[14px]"
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, transform: "scale(0.97)" }}
+              transition={{ duration: 0.18, ease: EASE_OUT }}
+              className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-[10px] border border-[#282D3B] bg-[#111319] shadow-2xl"
             >
-              <div className="h-[2px] w-full bg-gradient-to-r from-[#00E5FF] via-[#818CF8] to-[#00E599]" />
-              <div className="flex items-center justify-between border-b border-slate-400/15 px-5 py-4">
-                <div>
-                  <h2 id="new-load-title" className="font-display text-lg font-bold text-white">
-                    Create &amp; Dispatch Freight Load
-                  </h2>
-                  <p className="text-[13px] text-[#98A9CC]">
-                    Syncs live Fiber broker hop fee and locks a 3-hop Hold Invoice on Pudge Testnet.
-                  </p>
-                </div>
+              <div className="flex items-center justify-between border-b border-[#1E222D] px-5 py-4">
+                <h2 id="new-load-title" className="text-[15px] font-semibold text-[#F3F4F6]">
+                  New freight load
+                </h2>
                 <button
                   type="button"
                   aria-label="Close"
                   onClick={() => setDrawerOpen(false)}
-                  className="rounded-[8px] p-1.5 text-[#98A9CC] hover:bg-slate-400/15 hover:text-white cursor-pointer"
+                  className="rounded-[6px] p-1 text-[#9CA3AF] hover:bg-[#1D212B] hover:text-[#F3F4F6] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
               <form onSubmit={handleCreateLoad} className="p-5 space-y-4 text-[13px]">
-                <div className="space-y-2">
-                  <div className="font-medium text-[#98A9CC]">Quick corridor presets</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {LANE_PRESETS.map((p) => (
-                      <button
-                        key={p.label}
-                        type="button"
-                        onClick={() => applyPreset(p)}
-                        className="rounded-full border border-slate-400/20 bg-[#070C1B] px-3 py-1 text-[12px] text-[#B8C7E6] hover:border-[#00E5FF]/50 hover:text-[#67F0FF] cursor-pointer transition-colors"
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {LANE_PRESETS.map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => applyPreset(p)}
+                      className="rounded-[6px] border border-[#282D3B] bg-[#171A22] px-2.5 py-1 text-[12px] text-[#9CA3AF] hover:border-[#363D4F] hover:text-[#F3F4F6] cursor-pointer"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="space-y-1">
-                    <span className="font-medium text-[#E6EEFF]">Origin</span>
+                    <span className="text-[12px] text-[#9CA3AF]">Origin</span>
                     <input
                       required
                       value={origin}
                       onChange={(e) => setOrigin(e.target.value)}
-                      className="w-full rounded-[8px] border border-slate-400/20 bg-[#070C1B] px-3 py-2 text-base sm:text-[13px] text-white focus:border-[#00E5FF] focus:outline-none"
+                      className="w-full rounded-[6px] border border-[#282D3B] bg-[#171A22] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3B82F6] focus:outline-none"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="font-medium text-[#E6EEFF]">Destination</span>
+                    <span className="text-[12px] text-[#9CA3AF]">Destination</span>
                     <input
                       required
                       value={destination}
                       onChange={(e) => setDestination(e.target.value)}
-                      className="w-full rounded-[8px] border border-slate-400/20 bg-[#070C1B] px-3 py-2 text-base sm:text-[13px] text-white focus:border-[#00E5FF] focus:outline-none"
+                      className="w-full rounded-[6px] border border-[#282D3B] bg-[#171A22] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3B82F6] focus:outline-none"
                     />
                   </label>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="space-y-1">
-                    <span className="font-medium text-[#E6EEFF]">Equipment</span>
+                    <span className="text-[12px] text-[#9CA3AF]">Equipment</span>
                     <input
                       required
                       value={equipment}
                       onChange={(e) => setEquipment(e.target.value)}
-                      className="w-full rounded-[8px] border border-slate-400/20 bg-[#070C1B] px-3 py-2 text-base sm:text-[13px] text-white focus:border-[#00E5FF] focus:outline-none"
+                      className="w-full rounded-[6px] border border-[#282D3B] bg-[#171A22] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3B82F6] focus:outline-none"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="font-medium text-[#E6EEFF]">Receiving Dock Facility</span>
+                    <span className="text-[12px] text-[#9CA3AF]">Receiving dock</span>
                     <input
                       required
                       value={dockName}
                       onChange={(e) => setDockName(e.target.value)}
-                      className="w-full rounded-[8px] border border-slate-400/20 bg-[#070C1B] px-3 py-2 text-base sm:text-[13px] text-white focus:border-[#00E5FF] focus:outline-none"
+                      className="w-full rounded-[6px] border border-[#282D3B] bg-[#171A22] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3B82F6] focus:outline-none"
                     />
                   </label>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <label className="space-y-1">
-                    <span className="font-medium text-[#E6EEFF]">Carrier Net (CKB)</span>
+                    <span className="text-[12px] text-[#9CA3AF]">Carrier net (CKB)</span>
                     <input
                       type="number"
                       min={10}
@@ -486,11 +439,11 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                       required
                       value={carrierNetCkb}
                       onChange={(e) => setCarrierNetCkb(Number(e.target.value))}
-                      className="w-full rounded-[8px] border border-slate-400/20 bg-[#070C1B] px-3 py-2 text-base sm:text-[13px] text-white tabular-nums focus:border-[#00E5FF] focus:outline-none"
+                      className="w-full rounded-[6px] border border-[#282D3B] bg-[#171A22] px-3 py-2 text-[13px] text-[#F3F4F6] tabular-nums focus:border-[#3B82F6] focus:outline-none"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="font-medium text-[#E6EEFF]">Broker Hop Fee (%)</span>
+                    <span className="text-[12px] text-[#9CA3AF]">Broker fee (%)</span>
                     <input
                       type="number"
                       min={1}
@@ -499,75 +452,67 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                       required
                       value={brokerFeePct}
                       onChange={(e) => setBrokerFeePct(Number(e.target.value))}
-                      className="w-full rounded-[8px] border border-slate-400/20 bg-[#070C1B] px-3 py-2 text-base sm:text-[13px] text-white tabular-nums focus:border-[#00E5FF] focus:outline-none"
+                      className="w-full rounded-[6px] border border-[#282D3B] bg-[#171A22] px-3 py-2 text-[13px] text-[#F3F4F6] tabular-nums focus:border-[#3B82F6] focus:outline-none"
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="font-medium text-[#E6EEFF]">Dock Free Window</span>
+                    <span className="text-[12px] text-[#9CA3AF]">Free dock time</span>
                     <select
                       value={freeTimeSec}
                       onChange={(e) => setFreeTimeSec(Number(e.target.value))}
-                      className="w-full rounded-[8px] border border-slate-400/20 bg-[#070C1B] px-3 py-2 text-base sm:text-[13px] text-white focus:border-[#00E5FF] focus:outline-none"
+                      className="w-full rounded-[6px] border border-[#282D3B] bg-[#171A22] px-3 py-2 text-[13px] text-[#F3F4F6] focus:border-[#3B82F6] focus:outline-none"
                     >
-                      <option value={5}>5s (Rapid Testnet Meter)</option>
-                      <option value={15}>15s (Short Dock Window)</option>
-                      <option value={60}>60s (Extended Window)</option>
+                      <option value={5}>5s (testnet)</option>
+                      <option value={15}>15s</option>
+                      <option value={60}>60s</option>
                     </select>
                   </label>
                 </div>
 
-                {/* Live Calculated 3-Hop Split Preview */}
-                <div className="rounded-[10px] border border-[#00E5FF]/25 bg-[#070C1B] p-4 space-y-2 tabular-nums">
-                  <div className="flex justify-between">
-                    <span className="text-[#98A9CC]">Carrier freight net</span>
-                    <strong className="text-white">
-                      {formatCkb(carrierNetCkb)} ({formatUsd(carrierNetCkb, usdScale)})
-                    </strong>
+                <div className="rounded-[6px] border border-[#1E222D] bg-[#171A22] p-3.5 space-y-1.5 tabular-nums">
+                  <div className="flex justify-between text-[#9CA3AF]">
+                    <span>Carrier net</span>
+                    <span className="text-[#F3F4F6]">{formatCkb(carrierNetCkb)}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#98A9CC]">
-                      Broker hop ({brokerFeePct.toFixed(1)}% ·{" "}
-                      {Math.round(brokerFeePct * 10_000).toLocaleString()} ppm)
-                    </span>
-                    <strong className="text-[#C7D2FE]">
-                      +{formatCkb(previewBrokerFee)} ({formatUsd(previewBrokerFee, usdScale)})
-                    </strong>
+                  <div className="flex justify-between text-[#9CA3AF]">
+                    <span>Broker fee ({brokerFeePct.toFixed(1)}%)</span>
+                    <span className="text-[#F3F4F6]">+{formatCkb(previewBrokerFee)}</span>
                   </div>
-                  <div className="flex justify-between border-t border-slate-400/15 pt-2 font-semibold">
-                    <span className="text-white">Shipper 3-Hop Hold Lock</span>
-                    <span className="text-[#67F0FF]">
+                  <div className="flex justify-between border-t border-[#282D3B] pt-1.5 font-medium text-[#F3F4F6]">
+                    <span>Total escrow lock</span>
+                    <span>
                       {formatCkb(previewTotalLock)} ({formatUsd(previewTotalLock, usdScale)})
                     </span>
                   </div>
                 </div>
 
-                <label className="flex items-center gap-2.5 text-[13px] text-[#E6EEFF] cursor-pointer">
+                <label className="flex items-center gap-2 text-[13px] text-[#9CA3AF] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={dispatchNow}
                     onChange={(e) => setDispatchNow(e.target.checked)}
-                    className="h-4 w-4 accent-[#00E5FF]"
+                    className="h-4 w-4 accent-[#3B82F6]"
                   />
-                  <span>Dispatch &amp; lock 3-hop Fiber Hold Invoice immediately on creation</span>
+                  <span>Lock escrow immediately on creation</span>
                 </label>
 
                 {formError && (
-                  <div className="rounded-[8px] border border-[#FF4D6D]/45 bg-[#FF4D6D]/15 px-3.5 py-2.5 text-[13px] text-[#FFB3C1]">
+                  <div className="rounded-[6px] border border-[#EF4444]/30 bg-[#EF4444]/10 px-3 py-2 text-[13px] text-[#FCA5A5]">
                     {formError}
                   </div>
                 )}
 
-                <div className="flex items-center justify-end gap-2.5 border-t border-slate-400/15 pt-3">
+                <div className="flex items-center justify-end gap-2 border-t border-[#1E222D] pt-3">
                   <Button type="button" variant="secondary" onClick={() => setDrawerOpen(false)}>
                     Cancel
                   </Button>
                   <Button type="submit" disabled={submitting}>
                     <Lock className="h-3.5 w-3.5" />
                     {submitting
-                      ? "Locking 3-Hop Escrow on Fiber…"
+                      ? "Locking escrow…"
                       : dispatchNow
-                      ? "Create & Lock Escrow"
-                      : "Save Draft Load"}
+                      ? "Create & lock escrow"
+                      : "Save draft"}
                   </Button>
                 </div>
               </form>

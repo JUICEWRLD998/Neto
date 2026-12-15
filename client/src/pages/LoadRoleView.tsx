@@ -5,8 +5,7 @@ import {
   CheckCircle2,
   KeyRound,
   Lock,
-  QrCode,
-  ShieldAlert,
+  ShieldCheck,
   Truck,
   XCircle,
   Zap,
@@ -25,14 +24,12 @@ interface LoadRoleViewProps {
 
 type RoleTab = "shipper" | "broker" | "carrier" | "dock";
 
-/** Deterministic crisp 21×21 QR-style pass matrix derived from Load ID + Payment Hash H */
 function DockQrPass({ seed, label }: { seed: string; label: string }) {
   const cells = useMemo(() => {
     const size = 21;
     const grid: boolean[][] = Array.from({ length: size }, () =>
       Array.from({ length: size }, () => false)
     );
-
     const drawFinder = (r0: number, c0: number) => {
       for (let r = 0; r < 7; r++) {
         for (let c = 0; c < 7; c++) {
@@ -42,7 +39,6 @@ function DockQrPass({ seed, label }: { seed: string; label: string }) {
         }
       }
     };
-
     drawFinder(0, 0);
     drawFinder(0, size - 7);
     drawFinder(size - 7, 0);
@@ -52,13 +48,9 @@ function DockQrPass({ seed, label }: { seed: string; label: string }) {
       h ^= seed.charCodeAt(i);
       h = Math.imul(h, 16777619);
     }
-
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
-        const inTopLeft = r < 8 && c < 8;
-        const inTopRight = r < 8 && c >= size - 8;
-        const inBottomLeft = r >= size - 8 && c < 8;
-        if (inTopLeft || inTopRight || inBottomLeft) continue;
+        if ((r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8)) continue;
         h ^= (r * 31 + c * 17) & 0xff;
         h = Math.imul(h, 16777619);
         grid[r][c] = (h >>> 28) % 2 === 0;
@@ -68,34 +60,30 @@ function DockQrPass({ seed, label }: { seed: string; label: string }) {
   }, [seed]);
 
   return (
-    <div className="flex items-center gap-4 rounded-[12px] border border-[#00E5FF]/30 bg-[#070C1B] p-4">
-      <div className="shrink-0 rounded-[8px] bg-white p-2 shadow-[0_0_20px_-4px_rgba(0,229,255,0.4)]">
+    <div className="flex items-center gap-4 rounded-[8px] border border-[#1E222D] bg-[#171A22] p-3.5">
+      <div className="shrink-0 rounded-[6px] bg-white p-2">
         <svg
           viewBox="0 0 21 21"
-          className="h-24 w-24"
+          className="h-20 w-20"
           shapeRendering="crispEdges"
           role="img"
-          aria-label={`Dock scan pass for ${label}`}
+          aria-label={label}
         >
           <rect width="21" height="21" fill="#ffffff" />
           {cells.map((row, r) =>
             row.map((on, c) =>
-              on ? <rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#050814" /> : null
+              on ? <rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#090A0D" /> : null
             )
           )}
         </svg>
       </div>
-      <div className="min-w-0 space-y-1.5 text-[13px]">
-        <div className="flex items-center gap-1.5 font-display font-semibold text-white">
-          <QrCode className="h-4 w-4 text-[#00E5FF]" />
-          {label}
-        </div>
-        <p className="text-[#98A9CC] leading-snug">
-          Present at receiving bay to bind trailer arrival timestamp or release POD preimage{" "}
-          <code className="font-mono text-[#00E599]">R</code>.
+      <div className="min-w-0 space-y-1 text-[13px]">
+        <div className="font-medium text-[#F3F4F6]">{label}</div>
+        <p className="text-[12px] text-[#9CA3AF]">
+          Scan at receiving bay to record arrival or release payment.
         </p>
-        <div className="font-mono text-[12px] text-[#67F0FF] truncate">
-          {shortHash(seed, 14, 6)}
+        <div className="font-mono text-[12px] text-[#6B7280] truncate">
+          <code>{shortHash(seed, 12, 6)}</code>
         </div>
       </div>
     </div>
@@ -109,9 +97,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   if (!snapshot) {
-    return (
-      <div className="mx-auto max-w-xl px-4 py-12 text-[14px] text-[#98A9CC]">Loading pass…</div>
-    );
+    return <div className="mx-auto max-w-md px-4 py-12 text-[14px] text-[#9CA3AF]">Loading…</div>;
   }
 
   const load = snapshot.loads.find((l) => l.id === id) ?? snapshot.loads[0];
@@ -131,23 +117,22 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
   };
 
   return (
-    <div className="mx-auto max-w-xl px-4 pt-6 pb-28 space-y-4">
+    <div className="mx-auto max-w-md px-4 pt-6 pb-28 space-y-4">
       <div className="flex items-center justify-between">
         <Link
           to={`/live?load=${load.id}`}
-          className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#98A9CC] hover:text-[#67F0FF]"
+          className="inline-flex items-center gap-1.5 text-[13px] text-[#9CA3AF] hover:text-[#F3F4F6]"
         >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Settlement Room
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back to load
         </Link>
-        <Badge variant="held">Load #{load.id}</Badge>
+        <Badge variant="neutral">#{load.id}</Badge>
       </div>
 
-      {/* Mobile-friendly 44px touch target role switcher */}
       <div
         role="tablist"
         aria-label="Party role"
-        className="neto-glass grid grid-cols-4 gap-1 rounded-[10px] p-1"
+        className="grid grid-cols-4 gap-1 rounded-[8px] border border-[#1E222D] bg-[#111319] p-1"
       >
         {(
           [
@@ -164,10 +149,10 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
             aria-selected={role === tab.key}
             onClick={() => setRole(tab.key)}
             className={cn(
-              "neto-press min-h-[42px] rounded-[8px] text-[13px] font-semibold transition-colors cursor-pointer",
+              "neto-press min-h-[38px] rounded-[6px] text-[13px] font-medium transition-colors cursor-pointer",
               role === tab.key
-                ? "bg-gradient-to-r from-[#00E5FF] to-[#38BDF8] text-[#04101F]"
-                : "text-[#98A9CC] hover:bg-slate-400/10 hover:text-white"
+                ? "bg-[#3B82F6] text-white"
+                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
             )}
           >
             {tab.label}
@@ -176,16 +161,15 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
       </div>
 
       {errMsg && (
-        <div className="rounded-[10px] border border-[#FF4D6D]/45 bg-[#FF4D6D]/14 px-3.5 py-2.5 text-[13px] text-[#FFB3C1]">
+        <div className="rounded-[8px] border border-[#EF4444]/30 bg-[#EF4444]/10 px-3.5 py-2.5 text-[13px] text-[#FCA5A5]">
           {errMsg}
         </div>
       )}
 
-      <Card className="relative overflow-hidden">
-        <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#00E5FF] via-[#818CF8] to-[#00E599]" />
-        <CardHeader className="flex items-start justify-between gap-3">
+      <Card>
+        <CardHeader className="flex items-start justify-between gap-2">
           <div>
-            <div className="text-[13px] text-[#98A9CC]">
+            <div className="text-[12px] text-[#9CA3AF]">
               {role === "carrier"
                 ? load.carrierName
                 : role === "dock"
@@ -194,7 +178,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
                 ? load.brokerName
                 : load.shipperName}
             </div>
-            <h1 className="mt-0.5 font-display text-xl font-bold tracking-tight text-white">
+            <h1 className="mt-0.5 text-[17px] font-semibold text-[#F3F4F6]">
               {load.origin} → {load.destination}
             </h1>
           </div>
@@ -219,63 +203,58 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
           {(role === "carrier" || role === "dock") && (
             <DockQrPass
               seed={`${load.id}:${load.paymentHash ?? "draft"}:${role}`}
-              label={role === "carrier" ? "Driver Dock Check-In Pass" : "Consignee POD Scan Pass"}
+              label={role === "carrier" ? "Driver check-in pass" : "Dock POD scan pass"}
             />
           )}
 
           {load.status === "DETENTION" && (
-            <div className="flex items-center justify-between rounded-[10px] border border-[#FFB020]/45 bg-[#FFB020]/14 px-3.5 py-3 text-[13px] text-[#FFD173] tabular-nums">
-              <span className="flex items-center gap-1.5 font-semibold">
+            <div className="flex items-center justify-between rounded-[6px] border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-3.5 py-2.5 text-[13px] text-[#FCD34D] tabular-nums">
+              <span className="flex items-center gap-1.5 font-medium">
                 <Zap className="h-4 w-4" />
-                Detention live ({load.detentionTicksCount} ticks)
+                Detention ({load.detentionTicksCount} ticks)
               </span>
-              <strong className="font-display text-base">+{formatCkb(load.detentionTotalCkb)}</strong>
+              <strong>+{formatCkb(load.detentionTotalCkb)}</strong>
             </div>
           )}
 
           {load.status === "SETTLED" && (
-            <div className="flex items-center justify-between rounded-[10px] border border-[#00E599]/45 bg-[#00E599]/14 px-3.5 py-3 text-[13px] text-[#6BFFC8] tabular-nums">
-              <span className="flex items-center gap-1.5 font-semibold">
-                <CheckCircle2 className="h-4 w-4 text-[#00E599]" />
+            <div className="flex items-center justify-between rounded-[6px] border border-[#22C55E]/30 bg-[#22C55E]/10 px-3.5 py-2.5 text-[13px] text-[#86EFAC] tabular-nums">
+              <span className="flex items-center gap-1.5 font-medium">
+                <CheckCircle2 className="h-4 w-4" />
                 Cleared in {load.settleElapsedMs}ms
               </span>
-              <Link to="/receipts" className="font-semibold text-[#00E5FF] underline underline-offset-2">
-                Verify POD Cell →
+              <Link to="/receipts" className="underline underline-offset-2">
+                Receipt →
               </Link>
             </div>
           )}
 
-          <div className="divide-y divide-slate-400/12 rounded-[10px] border border-slate-400/15 bg-[#070C1B] px-3.5 text-[13px] tabular-nums">
+          <div className="divide-y divide-[#1E222D] rounded-[6px] border border-[#1E222D] bg-[#171A22] px-3.5 text-[13px] tabular-nums">
             <div className="flex justify-between py-2.5">
-              <span className="text-[#98A9CC]">Carrier freight net</span>
-              <strong className="text-white">
+              <span className="text-[#9CA3AF]">Carrier net</span>
+              <span className="font-medium text-[#F3F4F6]">
                 {formatCkb(load.carrierNetCkb)} ({formatUsd(load.carrierNetCkb, load.usdPerCkb)})
-              </strong>
+              </span>
             </div>
             <div className="flex justify-between py-2.5">
-              <span className="text-[#98A9CC]">Disclosed broker hop fee</span>
-              <strong className="text-[#C7D2FE]">
+              <span className="text-[#9CA3AF]">Broker fee</span>
+              <span className="font-medium text-[#F3F4F6]">
                 {formatCkb(load.brokerFeeCkb)} ({(load.brokerFeeBps / 100).toFixed(1)}%)
-              </strong>
+              </span>
             </div>
             <div className="flex justify-between py-2.5">
-              <span className="text-[#98A9CC]">Detention settled (0% skim)</span>
-              <strong className="text-[#FFD173]">{formatCkb(load.detentionTotalCkb)}</strong>
-            </div>
-            <div className="flex justify-between py-2.5">
-              <span className="text-[#98A9CC]">POD Hash H</span>
-              <span className="font-mono text-[#67F0FF]">{shortHash(load.paymentHash, 10, 6)}</span>
+              <span className="text-[#9CA3AF]">Detention</span>
+              <span className="font-medium text-[#F3F4F6]">{formatCkb(load.detentionTotalCkb)}</span>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      {/* Mobile-Native Sticky Thumb-Reach Bottom Action Bar */}
       <div
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-400/18 bg-[#050814]/92 px-4 pt-3 backdrop-blur-xl"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#1E222D] bg-[#0D0F14]/95 px-4 pt-3 backdrop-blur-md"
         style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}
       >
-        <div className="mx-auto max-w-xl flex gap-2">
+        <div className="mx-auto max-w-md flex gap-2">
           {role === "shipper" && (
             <Button
               size="lg"
@@ -284,37 +263,36 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
               onClick={() => run(() => netoApi.dispatchLoad(load.id))}
             >
               <Lock className="h-4 w-4" />
-              Dispatch &amp; Lock {formatCkb(load.shipperTotalCkb)}
+              Lock escrow ({formatCkb(load.shipperTotalCkb)})
             </Button>
           )}
 
           {role === "broker" && (
             <Button
               size="lg"
-              variant="dangerOutline"
+              variant="secondary"
               className="w-full"
               disabled={!inFlight || busy}
               onClick={() => run(() => netoApi.simulateBrokerAttack(load.id))}
             >
-              <ShieldAlert className="h-4 w-4" />
-              Audit Non-Custody Lock
+              <ShieldCheck className="h-4 w-4" />
+              Test broker lock
             </Button>
           )}
 
           {role === "carrier" && (
             <Button
               size="lg"
-              variant="amber"
               className="w-full"
               disabled={load.status !== "LOCKED" || busy}
               onClick={() => run(() => netoApi.arriveAtDock(load.id))}
             >
               <Truck className="h-4 w-4" />
               {load.status === "AT_DOCK"
-                ? `Free Time: 00:0${load.freeTimeRemainingSec}`
+                ? `Free time: 00:${String(load.freeTimeRemainingSec).padStart(2, "0")}`
                 : load.status === "DETENTION"
-                ? "Detention Streaming Live"
-                : "Check In at Dock"}
+                ? "Detention streaming"
+                : "Check in at dock"}
             </Button>
           )}
 
@@ -328,13 +306,13 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
                 onClick={() => run(() => netoApi.revealPod(load.id))}
               >
                 <KeyRound className="h-4 w-4" />
-                Sign POD &amp; Release R
+                Sign POD &amp; release
               </Button>
               <Button
                 size="lg"
                 variant="dangerOutline"
                 disabled={!inFlight || busy}
-                aria-label="Reject damaged load"
+                aria-label="Reject cargo"
                 onClick={() => run(() => netoApi.rejectLoad(load.id))}
               >
                 <XCircle className="h-4 w-4" />
