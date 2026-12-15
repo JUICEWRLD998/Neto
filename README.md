@@ -22,19 +22,21 @@ All core protocol mechanics are verified live on **CKB Pudge Testnet** (full JSO
 
 ## Running Locally
 
-### 1. Start the Web App & Settlement API (P1 Walking Skeleton)
+### 1. Start the Web App & Live Fiber Settlement API
 
 ```powershell
 pnpm install
-pnpm dev:server   # Fastify API + SQLite + SSE on http://127.0.0.1:4000
+pnpm p0:setup     # downloads fnn v0.10.1, creates wallets, starts 3 Pudge Testnet nodes
+pnpm dev:server   # Fastify API + LiveFiberGateway + SQLite + SSE on http://127.0.0.1:4000
 pnpm dev:client   # React + Tailwind v4 + Vite UI on http://127.0.0.1:5173
 ```
 
-Open `http://127.0.0.1:5173/live` for the 4-party synchronized dispatch console, `/loads/NT-4091` for individual role mobile views, and `/receipts` for client-side Web Crypto `SHA256(R) == H` POD receipt verification.
+When the 3 local `fnn v0.10.1` nodes are running, the server automatically connects in **`LIVE_FIBER_TESTNET`** mode. If nodes are offline, it activates an explicitly labelled `Sandbox Replay` fallback (never silently mocked).
 
-### 2. Reproduce the P0 Pudge Testnet Proof (`fnn v0.10.1`)
+### 2. Run Automated Tests & Live Pudge Integration Smoke
 
 ```powershell
-pnpm p0:setup     # downloads fnn v0.10.1, creates wallets, starts 3 Pudge Testnet nodes
-pnpm p0:spike     # opens channels, runs full 3-hop Hold + Detention + CKB Cell proof
+pnpm test           # Unit + state-machine + vault isolation + detention meter tests
+pnpm smoke:testnet  # Live 3-hop Hold + Detention + Settle + Cancel cycle -> evidence/pudge-run.json
+pnpm p0:spike       # Full channel-open + CKB L1 POD Receipt Cell spike -> evidence/p0-spike-proof.json
 ```
