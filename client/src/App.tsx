@@ -1,10 +1,12 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Layout } from "@/components/Layout";
 import { useNetoStream } from "@/lib/api";
+import { DispatchBoard } from "@/pages/DispatchBoard";
 import { Home } from "@/pages/Home";
 import { LiveConsole } from "@/pages/LiveConsole";
 import { LoadRoleView } from "@/pages/LoadRoleView";
 import { Receipts } from "@/pages/Receipts";
+import { Treasury } from "@/pages/Treasury";
 
 export default function App() {
   const { snapshot, setSnapshot, connected } = useNetoStream();
@@ -15,12 +17,20 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Home snapshot={snapshot} />} />
           <Route
+            path="/dispatch"
+            element={<DispatchBoard snapshot={snapshot} onSnapshot={setSnapshot} />}
+          />
+          <Route
             path="/live"
             element={<LiveConsole snapshot={snapshot} onSnapshot={setSnapshot} />}
           />
           <Route
             path="/loads/:id"
             element={<LoadRoleView snapshot={snapshot} onSnapshot={setSnapshot} />}
+          />
+          <Route
+            path="/treasury"
+            element={<Treasury snapshot={snapshot} onSnapshot={setSnapshot} />}
           />
           <Route path="/receipts" element={<Receipts snapshot={snapshot} />} />
         </Routes>

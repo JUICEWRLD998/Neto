@@ -113,4 +113,13 @@ export class NetoDatabase {
       .all() as Array<{ payload: string }>;
     return rows.map((r) => JSON.parse(r.payload) as PodReceipt);
   }
+
+  purgeSimulatedReceipts(): void {
+    const rows = this.listReceipts();
+    for (const r of rows) {
+      if (r.source === "SIMULATED_P1_STUB") {
+        this.db.prepare(`DELETE FROM receipts WHERE id = ?`).run(r.id);
+      }
+    }
+  }
 }

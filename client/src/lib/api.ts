@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { SystemSnapshot, VerifiedOnChainPodCell } from "@/types";
+import type { LoadRecord, SystemSnapshot, TreasuryResponse, VerifiedOnChainPodCell } from "@/types";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
@@ -22,17 +22,30 @@ export const netoApi = {
     if (!res.ok) throw new Error(`Failed to fetch state (${res.status})`);
     return (await res.json()) as SystemSnapshot;
   },
+  getTreasury: async (refresh = false): Promise<TreasuryResponse> => {
+    const res = await fetch(`${API_BASE}/api/treasury${refresh ? "?refresh=1" : ""}`);
+    if (!res.ok) throw new Error(`Failed to fetch treasury (${res.status})`);
+    return (await res.json()) as TreasuryResponse;
+  },
   verifyPodCell: async (txHash: string): Promise<VerifiedOnChainPodCell> => {
     const res = await fetch(`${API_BASE}/api/receipts/verify/${encodeURIComponent(txHash.trim())}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error ?? `Verification failed (${res.status})`);
     return data as VerifiedOnChainPodCell;
   },
-  dispatchLoad: (id: string) => postJson<{ state: SystemSnapshot }>(`/api/loads/${id}/dispatch`),
+  dispatchLoad: (id: string) =>
+    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/dispatch`),
   simulateBrokerAttack: (id: string) =>
-    postJson<{ rejected: true; error: string; state: SystemSnapshot }>(`/api/loads/${id}/attack-broker`),
-  arriveAtDock: (id: string) => postJson<{ state: SystemSnapshot }>(`/api/loads/${id}/arrive-dock`),
-  revealPod: (id: string) => postJson<{ state: SystemSnapshot }>(`/api/loads/${id}/reveal-pod`),
+    postJson<{ rejected: true; error: string; state: SystemSnapshot }>(
+      `/api/loads/${id}/attack-broker`
+    ),
+  arriveAtDock: (id: string) =>
+    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/arrive-dock`),
+  revealPod: (
+    id: string,
+    inspection?: { sealNumber?: string; reeferTempF?: string; inspectorName?: string; notes?: string }
+  ) =>
+    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/reveal-pod`, inspection),
   releaseKeyOnly: (id: string) =>
     postJson<{
       handoff: {
@@ -44,16 +57,26 @@ export const netoApi = {
       };
       state: SystemSnapshot;
     }>(`/api/loads/${id}/release-key-only`),
-  rejectLoad: (id: string) => postJson<{ state: SystemSnapshot }>(`/api/loads/${id}/reject-load`),
-  resetLoad: (id: string) => postJson<{ state: SystemSnapshot }>(`/api/loads/${id}/reset`),
+  rejectLoad: (id: string, rejection?: { reason?: string; inspectorName?: string }) =>
+    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/reject-load`, rejection),
+  resetLoad: (id: string) =>
+    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/reset`),
   rebalanceChannels: () => postJson<{ state: SystemSnapshot }>("/api/channels/rebalance"),
   createLoad: (payload: {
+    reference?: string;
     origin: string;
     destination: string;
     equipment: string;
+    shipperName?: string;
+    brokerName?: string;
+    carrierName?: string;
+    dockName?: string;
     carrierNetCkb: number;
     brokerFeeBps: number;
-  }) => postJson<{ state: SystemSnapshot }>("/api/loads", payload),
+    freeTimeSec?: number;
+    detentionRateCkbPerTick?: number;
+    dispatchImmediately?: boolean;
+  }) => postJson<{ load: LoadRecord; state: SystemSnapshot }>("/api/loads", payload),
 };
 
 export function useNetoStream() {
