@@ -20,6 +20,7 @@ build/
 *.db-wal
 *.db-shm
 *.sqlite
+*.tsbuildinfo
 server/data/
 
 # Internal planning & scratch notes
