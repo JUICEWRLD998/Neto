@@ -145,6 +145,27 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
         </div>
       )}
 
+      {snapshot.engineMode !== "LIVE_FIBER_TESTNET" && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex items-center justify-between gap-2">
+          <span>
+            <strong>Sandbox Replay Mode:</strong> Live local <code className="font-mono">fnn v0.10.1</code>{" "}
+            nodes are not connected to this API process. Channel links point to real verified P0 Pudge Testnet transactions.
+          </span>
+        </div>
+      )}
+
+      {/* Live Node Pubkeys Strip */}
+      <div className="grid grid-cols-1 gap-2 rounded-lg border border-zinc-200/80 bg-zinc-100/60 px-3.5 py-2 text-[11px] sm:grid-cols-3">
+        {snapshot.nodes.map((n) => (
+          <div key={n.role} className="flex items-center justify-between gap-2 font-mono">
+            <span className="font-sans font-medium text-zinc-700 capitalize">
+              {n.role} ({n.nodeName} v{n.version})
+            </span>
+            <span className="text-zinc-500">{shortHash(n.pubkey, 8, 6)}</span>
+          </div>
+        ))}
+      </div>
+
       {/* 3-Channel Live Fiber Strip */}
       <ChannelStrip channels={snapshot.channels} />
 

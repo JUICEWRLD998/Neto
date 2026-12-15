@@ -1,6 +1,7 @@
 import cors from "@fastify/cors";
 import Fastify from "fastify";
 import { NetoCoordinator } from "./engine.js";
+import { createSettlementGateway } from "./fiber/gateway.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -8,7 +9,14 @@ const HOST = process.env.HOST ?? "0.0.0.0";
 const app = Fastify({ logger: true });
 await app.register(cors, { origin: true });
 
-const coordinator = new NetoCoordinator();
+const gateway = await createSettlementGateway();
+const coordinator = new NetoCoordinator(gateway);
+await coordinator.init();
+
+app.log.info(
+  { engineMode: gateway.mode, engineLabel: gateway.engineLabel },
+  "Neto settlement engine initialized"
+);
 
 app.get("/api/health", async () => {
   const snap = coordinator.getSnapshot();
@@ -16,7 +24,9 @@ app.get("/api/health", async () => {
     ok: true,
     service: "neto-api",
     engineMode: snap.engineMode,
+    engineLabel: snap.engineLabel,
     network: snap.network,
+    nodes: snap.nodes.map((n) => ({ role: n.role, nodeName: n.nodeName, pubkey: n.pubkey })),
     timestamp: new Date().toISOString(),
   };
 });
@@ -56,6 +66,15 @@ app.get("/api/stream", async (request, reply) => {
   return reply;
 });
 
+app.post("/api/channels/rebalance", async (_request, reply) => {
+  try {
+    await coordinator.rebalanceChannels();
+    return { state: coordinator.getSnapshot() };
+  } catch (err) {
+    return reply.code(400).send({ error: (err as Error).message });
+  }
+});
+
 app.post<{
   Body: {
     origin?: string;
@@ -68,8 +87,8 @@ app.post<{
   const body = request.body ?? {};
   const carrierNetCkb = Number(body.carrierNetCkb ?? 100);
   const brokerFeeBps = Number(body.brokerFeeBps ?? 800);
-  if (!Number.isFinite(carrierNetCkb) || carrierNetCkb <= 0 || carrierNetCkb > 400) {
-    return reply.code(400).send({ error: "carrierNetCkb must be between 1 and 400" });
+  if (!Number.isFinite(carrierNetCkb) || carrierNetCkb <= 0 || carrierNetCkb > 350) {
+    return reply.code(400).send({ error: "carrierNetCkb must be between 1 and 350" });
   }
   if (!Number.isFinite(brokerFeeBps) || brokerFeeBps < 100 || brokerFeeBps > 2000) {
     return reply.code(400).send({ error: "brokerFeeBps must be between 100 (1%) and 2000 (20%)" });
@@ -86,7 +105,7 @@ app.post<{
 
 app.post<{ Params: { id: string } }>("/api/loads/:id/dispatch", async (request, reply) => {
   try {
-    const load = coordinator.dispatchAndLock(request.params.id);
+    const load = await coordinator.dispatchAndLock(request.params.id);
     return { load, state: coordinator.getSnapshot() };
   } catch (err) {
     return reply.code(400).send({ error: (err as Error).message });
@@ -95,7 +114,7 @@ app.post<{ Params: { id: string } }>("/api/loads/:id/dispatch", async (request, 
 
 app.post<{ Params: { id: string } }>("/api/loads/:id/attack-broker", async (request, reply) => {
   try {
-    const result = coordinator.simulateRogueBrokerAttack(request.params.id);
+    const result = await coordinator.simulateRogueBrokerAttack(request.params.id);
     return { ...result, state: coordinator.getSnapshot() };
   } catch (err) {
     return reply.code(400).send({ error: (err as Error).message });
@@ -113,7 +132,7 @@ app.post<{ Params: { id: string } }>("/api/loads/:id/arrive-dock", async (reques
 
 app.post<{ Params: { id: string } }>("/api/loads/:id/reveal-pod", async (request, reply) => {
   try {
-    const load = coordinator.revealPodAndSettle(request.params.id);
+    const load = await coordinator.revealPodAndSettle(request.params.id);
     return { load, state: coordinator.getSnapshot() };
   } catch (err) {
     return reply.code(400).send({ error: (err as Error).message });
@@ -122,7 +141,7 @@ app.post<{ Params: { id: string } }>("/api/loads/:id/reveal-pod", async (request
 
 app.post<{ Params: { id: string } }>("/api/loads/:id/reject-load", async (request, reply) => {
   try {
-    const load = coordinator.rejectDamagedLoad(request.params.id);
+    const load = await coordinator.rejectDamagedLoad(request.params.id);
     return { load, state: coordinator.getSnapshot() };
   } catch (err) {
     return reply.code(400).send({ error: (err as Error).message });
@@ -131,11 +150,19 @@ app.post<{ Params: { id: string } }>("/api/loads/:id/reject-load", async (reques
 
 app.post<{ Params: { id: string } }>("/api/loads/:id/reset", async (request, reply) => {
   try {
-    const load = coordinator.resetLoad(request.params.id);
+    const load = await coordinator.resetLoad(request.params.id);
     return { load, state: coordinator.getSnapshot() };
   } catch (err) {
     return reply.code(400).send({ error: (err as Error).message });
   }
 });
+
+const shutdown = async () => {
+  coordinator.shutdown();
+  await app.close();
+  process.exit(0);
+};
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
 
 await app.listen({ port: PORT, host: HOST });
