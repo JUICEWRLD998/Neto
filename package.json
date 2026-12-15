@@ -5,6 +5,10 @@
   "description": "Neto — 3-hop Fiber Network freight escrow that eliminates double-brokering and streams dock detention live on CKB.",
   "type": "module",
   "scripts": {
+    "dev:server": "pnpm --filter @neto/server dev",
+    "dev:client": "pnpm --filter @neto/client dev",
+    "build": "pnpm --filter @neto/server build && pnpm --filter @neto/client build",
+    "typecheck": "pnpm --filter @neto/server typecheck && pnpm --filter @neto/client typecheck",
     "p0:setup": "powershell -ExecutionPolicy Bypass -File scripts/nodes-setup.ps1",
     "p0:spike": "node scripts/p0-spike.mjs"
   },
