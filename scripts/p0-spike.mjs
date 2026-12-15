@@ -76,21 +76,30 @@ async function ensurePeerConnected(fromNode, targetInfo) {
   }, `${fromNode.id} -> ${targetInfo.node_name} peer connect`, 20_000, 500);
 }
 
+const isReadyState = (stateName) =>
+  stateName === "ChannelReady" || stateName === "CHANNEL_READY";
+
+const isClosedState = (stateName) =>
+  stateName === "Closed" || stateName === "CLOSED";
+
 async function ensureChannelReady(fromNode, toNode, toPubkey, opts) {
   const existing = await rpcCall(fromNode.rpc, "list_channels", [{ pubkey: toPubkey }]);
   let ch = existing.channels?.find(
     (c) =>
-      c.state?.state_name === "CHANNEL_READY" &&
+      isReadyState(c.state?.state_name) &&
       c.is_public === opts.isPublic &&
       fromHex(c.local_balance) >= opts.minLocalBalance
   );
 
   if (!ch) {
-    // Check if there is already a pending/opening channel
+    // Check if there is already an active (non-closed) pending/opening channel
     const pending = await rpcCall(fromNode.rpc, "list_channels", [
       { pubkey: toPubkey, only_pending: true },
     ]);
-    if (!pending.channels?.length) {
+    const activePending = pending.channels?.filter(
+      (c) => !isClosedState(c.state?.state_name) && c.is_public === opts.isPublic
+    );
+    if (!activePending?.length) {
       console.log(
         `  Opening ${opts.isPublic ? "PUBLIC" : "PRIVATE"} channel ${fromNode.id} -> ${toNode.id} (${toCkb(opts.fundingAmount)} CKB, fee_ppm=${opts.feePpm ?? "default"})...`
       );
@@ -114,7 +123,8 @@ async function ensureChannelReady(fromNode, toNode, toPubkey, opts) {
         const needsAccept = peerPending.channels?.find(
           (c) =>
             c.channel_id === openRes.temporary_channel_id &&
-            c.state?.state_name === "NEGOTIATING_FUNDING"
+            (c.state?.state_name === "NegotiatingFunding" ||
+              c.state?.state_name === "NEGOTIATING_FUNDING")
         );
         if (needsAccept) {
           console.log(`    [${toNode.id}] manually accepting channel...`);
@@ -135,17 +145,21 @@ async function ensureChannelReady(fromNode, toNode, toPubkey, opts) {
       async () => {
         const res = await rpcCall(fromNode.rpc, "list_channels", [{ pubkey: toPubkey }]);
         const found = res.channels?.find(
-          (c) => c.state?.state_name === "CHANNEL_READY" && c.is_public === opts.isPublic
+          (c) => isReadyState(c.state?.state_name) && c.is_public === opts.isPublic
         );
         if (found) return found;
         const pend = await rpcCall(fromNode.rpc, "list_channels", [
           { pubkey: toPubkey, only_pending: true },
         ]);
-        const states = pend.channels?.map((c) => c.state?.state_name).join(", ") || "none";
-        process.stdout.write(`    waiting ${fromNode.id}->${toNode.id} (pending: ${states})...\n`);
+        const states =
+          pend.channels
+            ?.filter((c) => !isClosedState(c.state?.state_name))
+            .map((c) => c.state?.state_name)
+            .join(", ") || "waiting";
+        process.stdout.write(`    waiting ${fromNode.id}->${toNode.id} (${states})...\n`);
         return null;
       },
-      `${fromNode.id} -> ${toNode.id} CHANNEL_READY`,
+      `${fromNode.id} -> ${toNode.id} ChannelReady`,
       240_000,
       4000
     );
@@ -169,7 +183,7 @@ async function ensureChannelReady(fromNode, toNode, toPubkey, opts) {
 }
 
 async function getChannelSnapshot(nodeRpc, channelId) {
-  const { channels } = await rpcCall(nodeRpc, "list_channels", []);
+  const { channels } = await rpcCall(nodeRpc, "list_channels", [{}]);
   const c = channels.find((x) => x.channel_id === channelId);
   if (!c) throw new Error(`Channel ${channelId} not found on ${nodeRpc}`);
   return {
@@ -271,31 +285,44 @@ async function main() {
   await ensurePeerConnected(NODES.shipper, carrierInfo);
   console.log("  Peers connected: Shipper <-> Broker, Broker <-> Carrier, Shipper <-> Carrier");
 
-  // 3. Open / verify 3 Pudge Testnet channels
+  // 3. Open / verify 3 Pudge Testnet channels SEQUENTIALLY (avoids single-UTXO collision on Shipper!)
   console.log("\n[3/9] Ensuring 3 real Pudge Testnet Fiber channels...");
   const BROKER_FEE_PPM = 80_000n; // Exact 8.0% broker commission (80,000 / 1,000,000)
 
-  const [chShipperBroker, chBrokerCarrier, chShipperCarrier] = await Promise.all([
-    ensureChannelReady(NODES.shipper, NODES.broker, brokerInfo.pubkey, {
-      fromPubkey: shipperInfo.pubkey,
-      isPublic: true,
-      fundingAmount: 500n * SHANNONS_PER_CKB,
-      minLocalBalance: 150n * SHANNONS_PER_CKB,
-    }),
-    ensureChannelReady(NODES.broker, NODES.carrier, carrierInfo.pubkey, {
+  const chBrokerCarrier = await ensureChannelReady(
+    NODES.broker,
+    NODES.carrier,
+    carrierInfo.pubkey,
+    {
       fromPubkey: brokerInfo.pubkey,
       isPublic: true,
       fundingAmount: 500n * SHANNONS_PER_CKB,
       minLocalBalance: 150n * SHANNONS_PER_CKB,
       feePpm: BROKER_FEE_PPM,
-    }),
-    ensureChannelReady(NODES.shipper, NODES.carrier, carrierInfo.pubkey, {
+    }
+  );
+  const chShipperBroker = await ensureChannelReady(
+    NODES.shipper,
+    NODES.broker,
+    brokerInfo.pubkey,
+    {
+      fromPubkey: shipperInfo.pubkey,
+      isPublic: true,
+      fundingAmount: 500n * SHANNONS_PER_CKB,
+      minLocalBalance: 150n * SHANNONS_PER_CKB,
+    }
+  );
+  const chShipperCarrier = await ensureChannelReady(
+    NODES.shipper,
+    NODES.carrier,
+    carrierInfo.pubkey,
+    {
       fromPubkey: shipperInfo.pubkey,
       isPublic: false, // Private direct detention channel (0% broker skim)
       fundingAmount: 200n * SHANNONS_PER_CKB,
       minLocalBalance: 20n * SHANNONS_PER_CKB,
-    }),
-  ]);
+    }
+  );
 
   const txSB = normalizeOutpointTxHash(chShipperBroker.channel_outpoint);
   const txBC = normalizeOutpointTxHash(chBrokerCarrier.channel_outpoint);
@@ -364,13 +391,14 @@ async function main() {
       hash_algorithm: "sha256",
       expiry: toHex(3600),
       final_expiry_delta: toHex(FINAL_EXPIRY_DELTA_MS),
+      allow_trampoline_routing: true,
     },
   ]);
   console.log(`  H = ${paymentHashH}`);
   console.log(`  Invoice = ${holdInvoice.invoice_address.slice(0, 48)}...`);
 
-  // 5. Shipper builds explicit 3-hop route Shipper -> Broker -> Carrier and runs dry_run check
-  console.log("\n[5/9] Building explicit 3-hop route (Shipper -> Broker -> Carrier) & running dry_run...");
+  // 5. Shipper verifies explicit 3-hop fee via build_router AND runs send_payment (trampoline_hops=[Broker]) dry_run!
+  console.log("\n[5/9] Verifying 3-hop route (Shipper -> Broker -> Carrier) & running dry_run...");
   const builtRouter = await rpcCall(NODES.shipper.rpc, "build_router", [
     {
       amount: toHex(LOAD_AMOUNT),
@@ -381,11 +409,24 @@ async function main() {
       final_tlc_expiry_delta: toHex(FINAL_EXPIRY_DELTA_MS),
     },
   ]);
+  const routerHop0Amount = fromHex(builtRouter.router_hops[0].amount_received);
+  const routerHop1Amount = fromHex(builtRouter.router_hops[1].amount_received);
+  const routerCalculatedFee = routerHop0Amount - routerHop1Amount;
+  console.log(
+    `  build_router verified: Shipper sends ${toCkb(routerHop0Amount)} CKB -> Broker keeps ${toCkb(routerCalculatedFee)} CKB (8.0%) -> Carrier gets ${toCkb(routerHop1Amount)} CKB`
+  );
+  if (routerCalculatedFee !== EXPECTED_BROKER_FEE) {
+    throw new Error(
+      `build_router fee mismatch: expected ${EXPECTED_BROKER_FEE}, got ${routerCalculatedFee}`
+    );
+  }
 
-  const dryRun = await rpcCall(NODES.shipper.rpc, "send_payment_with_router", [
+  const dryRun = await rpcCall(NODES.shipper.rpc, "send_payment", [
     {
-      router: builtRouter.router_hops,
       invoice: holdInvoice.invoice_address,
+      trampoline_hops: [brokerInfo.pubkey],
+      max_fee_amount: toHex(EXPECTED_BROKER_FEE),
+      max_fee_rate: toHex(100), // 10% cap so 8.0% broker commission is permitted
       dry_run: true,
     },
   ]);
@@ -398,12 +439,14 @@ async function main() {
   }
   console.log("  ASSERT PASS: dry_run upfront broker fee == exact 8.0% (8.00 CKB)!");
 
-  // Lock 108 CKB along the 3-hop route
-  console.log("\n  Locking 108 CKB in-flight via send_payment_with_router...");
-  const lockPayment = await rpcCall(NODES.shipper.rpc, "send_payment_with_router", [
+  // Lock 108 CKB along the 3-hop route Shipper -> Broker -> Carrier
+  console.log("\n  Locking 108 CKB in-flight via 3-hop trampoline Hold Invoice...");
+  const lockPayment = await rpcCall(NODES.shipper.rpc, "send_payment", [
     {
-      router: builtRouter.router_hops,
       invoice: holdInvoice.invoice_address,
+      trampoline_hops: [brokerInfo.pubkey],
+      max_fee_amount: toHex(EXPECTED_BROKER_FEE),
+      max_fee_rate: toHex(100),
       dry_run: false,
     },
   ]);
@@ -464,11 +507,9 @@ async function main() {
   for (let tick = 1; tick <= 3; tick++) {
     const tickTs = new Date().toISOString();
     const customRecords = {
-      data: {
-        "0x1": utf8ToHex("NT-4091"),
-        "0x2": utf8ToHex(`detention-min-${tick}`),
-        "0x3": utf8ToHex(tickTs),
-      },
+      "0x1": utf8ToHex("NT-4091"),
+      "0x2": utf8ToHex(`detention-min-${tick}`),
+      "0x3": utf8ToHex(tickTs),
     };
     const tickStart = Date.now();
     // Build direct 1-hop route on the private Shipper -> Carrier detention channel so 0% broker fee!
@@ -599,20 +640,17 @@ async function main() {
       hash_algorithm: "sha256",
       expiry: toHex(3600),
       final_expiry_delta: toHex(FINAL_EXPIRY_DELTA_MS),
+      allow_trampoline_routing: true,
     },
   ]);
-  const cancelRouter = await rpcCall(NODES.shipper.rpc, "build_router", [
+  const cancelFee = (cancelAmt * BROKER_FEE_PPM) / 1_000_000n;
+  await rpcCall(NODES.shipper.rpc, "send_payment", [
     {
-      amount: toHex(cancelAmt),
-      hops_info: [
-        { pubkey: brokerInfo.pubkey, channel_outpoint: chShipperBroker.channel_outpoint },
-        { pubkey: carrierInfo.pubkey, channel_outpoint: chBrokerCarrier.channel_outpoint },
-      ],
-      final_tlc_expiry_delta: toHex(FINAL_EXPIRY_DELTA_MS),
+      invoice: cancelInv.invoice_address,
+      trampoline_hops: [brokerInfo.pubkey],
+      max_fee_amount: toHex(cancelFee),
+      max_fee_rate: toHex(100),
     },
-  ]);
-  await rpcCall(NODES.shipper.rpc, "send_payment_with_router", [
-    { router: cancelRouter.router_hops, invoice: cancelInv.invoice_address },
   ]);
   await waitFor(
     async () => {

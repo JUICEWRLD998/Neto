@@ -1,5 +1,6 @@
 param(
-    [switch]$ResetStore
+    [switch]$ResetStore,
+    [switch]$KeepAlive
 )
 
 $ErrorActionPreference = "Stop"
@@ -44,6 +45,7 @@ fiber:
   announced_node_name: "$($role.Name)"
   bootnode_addrs: []
   announce_listening_addr: true
+  announce_private_addr: true
   announced_addrs:
     - "/ip4/127.0.0.1/tcp/$($role.P2pPort)"
   chain: testnet
@@ -102,7 +104,7 @@ services:
   - rpc
   - ckb
 "@
-    Set-Content -Path $configPath -Value $configContent -Encoding UTF8
+    [System.IO.File]::WriteAllText($configPath, $configContent, (New-Object System.Text.UTF8Encoding $false))
 
     # Check if already responding on RPC
     $alreadyRunning = $false
@@ -150,3 +152,10 @@ foreach ($role in $Roles) {
 }
 
 Write-Host "All 3 Neto fnn v0.10.1 nodes are running on CKB Pudge Testnet!"
+
+if ($KeepAlive) {
+    Write-Host "Keeping 3 fnn nodes alive in daemon mode..."
+    while ($true) {
+        Start-Sleep -Seconds 30
+    }
+}
