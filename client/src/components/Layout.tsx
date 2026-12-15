@@ -19,6 +19,8 @@ interface LayoutProps {
   children: ReactNode;
   snapshot: SystemSnapshot | null;
   connected: boolean;
+  apiError?: string | null;
+  onRetry?: () => void;
 }
 
 const APP_NAV = [
@@ -28,7 +30,7 @@ const APP_NAV = [
   { to: "/receipts", label: "Receipts", icon: FileCheck2 },
 ];
 
-export function Layout({ children, snapshot, connected }: LayoutProps) {
+export function Layout({ children, snapshot, connected, apiError, onRetry }: LayoutProps) {
   const { pathname } = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { theme, toggleTheme } = useTheme();
@@ -36,6 +38,22 @@ export function Layout({ children, snapshot, connected }: LayoutProps) {
   const isLanding = pathname === "/";
   const isPassView = pathname.startsWith("/loads/");
   const isLive = snapshot?.engineMode === "LIVE_FIBER_TESTNET";
+
+  const statusDotClass = !snapshot
+    ? apiError
+      ? "bg-[var(--status-danger)]"
+      : "bg-[var(--text-muted)]"
+    : connected && isLive
+    ? "bg-[var(--status-success)]"
+    : "bg-[var(--status-warning)]";
+
+  const statusLabel = !snapshot
+    ? apiError
+      ? "API offline"
+      : "Connecting…"
+    : isLive
+    ? "Pudge Testnet"
+    : "Sandbox mode";
 
   const ThemeToggleButton = ({ compact = false }: { compact?: boolean }) => (
     <button
@@ -62,7 +80,7 @@ export function Layout({ children, snapshot, connected }: LayoutProps) {
     return (
       <div className="min-h-[100dvh] flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
         <header
-          className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/90 backdrop-blur-md"
+          className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
           style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
         >
           <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between px-4 sm:px-6">
@@ -115,15 +133,8 @@ export function Layout({ children, snapshot, connected }: LayoutProps) {
                 </Link>
               ) : (
                 <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
-                  <span
-                    className={cn(
-                      "h-1.5 w-1.5 rounded-full",
-                      connected && isLive
-                        ? "bg-[var(--status-success)]"
-                        : "bg-[var(--status-warning)]"
-                    )}
-                  />
-                  {isLive ? "Pudge live" : "Replay"}
+                  <span className={cn("h-1.5 w-1.5 rounded-full", statusDotClass)} />
+                  {statusLabel}
                 </span>
               )}
             </div>
@@ -177,7 +188,7 @@ export function Layout({ children, snapshot, connected }: LayoutProps) {
                   "flex items-center gap-2.5 rounded-[6px] px-3 py-2 text-[13px] font-medium transition-colors",
                   active
                     ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-primary)]"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                 )}
               >
                 <Icon
@@ -196,18 +207,20 @@ export function Layout({ children, snapshot, connected }: LayoutProps) {
         <div className="border-t border-[var(--border-subtle)] p-4 space-y-3">
           <ThemeToggleButton />
           <div className="space-y-1 text-[12px]">
-            <div className="flex items-center gap-2 text-[var(--text-primary)]">
-              <span
-                className={cn(
-                  "h-2 w-2 rounded-full",
-                  connected && isLive
-                    ? "bg-[var(--status-success)]"
-                    : "bg-[var(--status-warning)]"
-                )}
-              />
-              <span className="font-medium">
-                {isLive ? "Pudge Testnet" : "Replay mode"}
+            <div className="flex items-center justify-between gap-2 text-[var(--text-primary)]">
+              <span className="inline-flex items-center gap-2">
+                <span className={cn("h-2 w-2 rounded-full", statusDotClass)} />
+                <span className="font-medium">{statusLabel}</span>
               </span>
+              {!snapshot && apiError && onRetry && (
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  className="text-[12px] font-medium text-[var(--accent-text)] hover:underline cursor-pointer"
+                >
+                  Retry
+                </button>
+              )}
             </div>
             <div className="text-[var(--text-muted)] tabular-nums">
               Fiber v0.10.1 · 1 CKB = ${snapshot?.usdPerCkb ?? 15}

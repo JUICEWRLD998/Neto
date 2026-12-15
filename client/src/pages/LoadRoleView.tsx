@@ -257,7 +257,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
       </Card>
 
       <div
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/95 px-4 pt-3 backdrop-blur-md"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-4 pt-3"
         style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}
       >
         <div className="mx-auto max-w-md flex gap-2">

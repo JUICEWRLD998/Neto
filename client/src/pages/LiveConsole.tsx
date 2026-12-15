@@ -29,6 +29,8 @@ import type { LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
 interface LiveConsoleProps {
   snapshot: SystemSnapshot | null;
   onSnapshot: (snap: SystemSnapshot) => void;
+  apiError?: string | null;
+  onRetry?: () => void;
 }
 
 const EASE_OUT: [number, number, number, number] = [0.2, 0, 0, 1];
@@ -72,7 +74,7 @@ function statusBadge(status: LoadStatus) {
   }
 }
 
-export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
+export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveConsoleProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -107,8 +109,24 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
 
   if (!snapshot) {
     return (
-      <div className="mx-auto max-w-[1160px] px-4 py-12 sm:px-8 text-[14px] text-[var(--text-secondary)]">
-        Loading shipment…
+      <div className="mx-auto max-w-[1160px] px-4 py-12 sm:px-8">
+        <Card>
+          <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="text-[14px] font-medium text-[var(--text-primary)]">
+                {apiError ? "Unable to connect to Neto settlement API" : "Loading shipment…"}
+              </div>
+              {apiError && (
+                <p className="text-[13px] text-[var(--text-secondary)]">{apiError}</p>
+              )}
+            </div>
+            {onRetry && (
+              <Button size="sm" variant="secondary" onClick={onRetry}>
+                Retry connection
+              </Button>
+            )}
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -535,7 +553,7 @@ export function LiveConsole({ snapshot, onSnapshot }: LiveConsoleProps) {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between bg-[var(--bg-elevated)]/60 px-5 py-3.5 font-semibold">
+                <div className="flex items-center justify-between bg-[var(--bg-elevated)] px-5 py-3.5 font-semibold">
                   <span className="text-[var(--text-primary)]">Shipper total escrow</span>
                   <span className="text-[var(--text-primary)]">
                     {formatCkb(load.shipperTotalCkb)} ({formatUsd(load.shipperTotalCkb, usdScale)})

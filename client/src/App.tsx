@@ -9,11 +9,11 @@ import { Receipts } from "@/pages/Receipts";
 import { Treasury } from "@/pages/Treasury";
 
 export default function App() {
-  const { snapshot, setSnapshot, connected } = useNetoStream();
+  const { snapshot, setSnapshot, connected, error, refresh } = useNetoStream();
 
   return (
     <BrowserRouter>
-      <Layout snapshot={snapshot} connected={connected}>
+      <Layout snapshot={snapshot} connected={connected} apiError={error} onRetry={refresh}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route
@@ -22,7 +22,14 @@ export default function App() {
           />
           <Route
             path="/live"
-            element={<LiveConsole snapshot={snapshot} onSnapshot={setSnapshot} />}
+            element={
+              <LiveConsole
+                snapshot={snapshot}
+                onSnapshot={setSnapshot}
+                apiError={error}
+                onRetry={refresh}
+              />
+            }
           />
           <Route
             path="/loads/:id"
