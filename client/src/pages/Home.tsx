@@ -1,22 +1,11 @@
-import { ArrowRight, Check, ExternalLink, FileCheck2, Lock, Zap } from "lucide-react";
+import { ArrowRight, FileCheck2, Lock, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { shortHash } from "@/lib/utils";
-import type { SystemSnapshot } from "@/types";
 
-interface HomeProps {
-  snapshot: SystemSnapshot | null;
-}
-
-export function Home({ snapshot }: HomeProps) {
-  const channels = snapshot?.channels ?? [];
-  const latestReceipt =
-    snapshot?.receipts.find((r) => r.source === "REAL_PUDGE_LIVE") ??
-    snapshot?.receipts.find((r) => r.source === "REAL_PUDGE_P0_CELL");
-
+export function Home() {
   return (
     <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* HERO — Clean Editorial Layout with Real Freight Photography (Zero Sliders) */}
+      {/* HERO — Clean Editorial Layout with Real Freight Photography */}
       <section className="mx-auto max-w-[1160px] px-4 pt-12 pb-16 sm:px-6 sm:pt-20 sm:pb-24">
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center">
           <div className="lg:col-span-5">
@@ -66,7 +55,6 @@ export function Home({ snapshot }: HomeProps) {
               style={{ boxShadow: "0 0 0 1px var(--img-outline)" }}
             >
               <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0D1117]">
-                {/* Crisp daylight aerial in Light mode, twilight terminal in Dark mode */}
                 <img
                   src="/images/hero-terminal.jpg"
                   alt="Intermodal freight container terminal and highway corridor"
@@ -83,12 +71,12 @@ export function Home({ snapshot }: HomeProps) {
                   decoding="async"
                   className="hidden h-full w-full object-cover dark:block"
                 />
-                {/* Neutral bottom legibility scrim */}
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#090A0D]/80 via-[#090A0D]/30 to-transparent" />
 
-                {/* Clean static caption badge over lower edge of photo */}
                 <div className="absolute inset-x-4 bottom-4 flex flex-wrap items-center justify-between gap-2 text-[12px] text-white/90">
-                  <span className="font-medium">Example · Chicago, IL → Atlanta, GA · 53&apos; Reefer</span>
+                  <span className="font-medium">
+                    Chicago, IL → Atlanta, GA · 53&apos; Reefer
+                  </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-[#090A0D]/75 px-2.5 py-0.5 font-medium text-[#86EFAC] backdrop-blur-sm">
                     <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
                     Settled atomically · 110ms
@@ -96,7 +84,6 @@ export function Home({ snapshot }: HomeProps) {
                 </div>
               </div>
 
-              {/* Clean Static Three-Hop Money Flow Strip (Zero Sliders / Zero Toggles) */}
               <figcaption className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 tabular-nums">
                   <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-3">
@@ -281,97 +268,16 @@ export function Home({ snapshot }: HomeProps) {
         </div>
       </section>
 
-      {/* SECTION 4 — Live on CKB Pudge Testnet */}
+      {/* SECTION 4 — Clean Closing CTA */}
       <section className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        <div className="mx-auto max-w-[1160px] px-4 py-16 sm:px-6 sm:py-20">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h2 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
-                Live on CKB Pudge Testnet
-              </h2>
-              <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
-                Active payment channels and committed proof-of-delivery cells.
-              </p>
-            </div>
-            <Link
-              to="/receipts"
-              className="text-[13px] font-medium text-[var(--accent-text)] hover:underline underline-offset-4"
-            >
-              Verify any receipt →
-            </Link>
-          </div>
-
-          <div className="mt-6 overflow-x-auto rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-            <table className="w-full border-collapse text-left text-[13px] tabular-nums">
-              <thead>
-                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
-                  <th className="px-4 py-3 font-medium">Channel / Artifact</th>
-                  <th className="px-4 py-3 font-medium">Transaction</th>
-                  <th className="px-4 py-3 text-right font-medium">State</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                {channels.map((ch) => (
-                  <tr key={ch.id}>
-                    <td className="px-4 py-3 font-medium text-[var(--text-primary)]">{ch.label}</td>
-                    <td className="px-4 py-3">
-                      <a
-                        href={ch.explorerUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 font-mono text-[12px] text-[var(--accent-text)] hover:underline"
-                      >
-                        <code>{shortHash(ch.fundingTxHash, 10, 6)}</code>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="inline-flex items-center gap-1 text-[var(--status-success-text)]">
-                        <Check className="h-3.5 w-3.5" />
-                        Ready
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-                {latestReceipt && (
-                  <tr>
-                    <td className="px-4 py-3 font-medium text-[var(--text-primary)]">
-                      POD Receipt Cell (#{latestReceipt.loadId})
-                    </td>
-                    <td className="px-4 py-3">
-                      <a
-                        href={latestReceipt.explorerUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 font-mono text-[12px] text-[var(--accent-text)] hover:underline"
-                      >
-                        <code>{shortHash(latestReceipt.txHash, 10, 6)}</code>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="inline-flex items-center gap-1 text-[var(--status-success-text)]">
-                        <Check className="h-3.5 w-3.5" />
-                        Committed
-                      </span>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      {/* SECTION 5 — Clean Closing CTA */}
-      <section className="border-t border-[var(--border-subtle)]">
         <div className="mx-auto flex max-w-[1160px] flex-col gap-5 px-4 py-14 sm:px-6 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
-              Ready to clear a load on Pudge Testnet?
+              Ready to clear your next load at the dock?
             </h2>
             <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
-              Create a corridor, lock three-hop escrow, and inspect the minted CKB receipt cell.
+              Dispatch a freight corridor, stream dock detention live, and generate an FMCSA receipt
+              automatically.
             </p>
           </div>
           <Link to="/dispatch" className="shrink-0">

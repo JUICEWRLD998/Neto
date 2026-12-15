@@ -15,7 +15,7 @@ export default function App() {
     <BrowserRouter>
       <Layout snapshot={snapshot} connected={connected}>
         <Routes>
-          <Route path="/" element={<Home snapshot={snapshot} />} />
+          <Route path="/" element={<Home />} />
           <Route
             path="/dispatch"
             element={<DispatchBoard snapshot={snapshot} onSnapshot={setSnapshot} />}
