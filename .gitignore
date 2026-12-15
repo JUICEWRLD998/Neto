@@ -24,6 +24,7 @@ build/
 server/data/
 
 # Internal planning & scratch notes
+.taste-skill/
 BRIEF.md
 PICK.md
 PLAN.md

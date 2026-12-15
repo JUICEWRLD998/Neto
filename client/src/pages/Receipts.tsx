@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import {
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
   Loader2,
   Search,
-  ShieldCheck,
   XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +41,7 @@ export function Receipts({ snapshot }: ReceiptsProps) {
   const [txInput, setTxInput] = useState("");
   const [inspecting, setInspecting] = useState(false);
   const [inspectError, setInspectError] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [onChainResult, setOnChainResult] = useState<{
     cell: VerifiedOnChainPodCell;
     browserSha256Valid: boolean;
@@ -59,6 +61,12 @@ export function Receipts({ snapshot }: ReceiptsProps) {
       active = false;
     };
   }, [receipts]);
+
+  const copyText = (key: string, value: string) => {
+    void navigator.clipboard?.writeText(value);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1500);
+  };
 
   const inspectOnChainTx = async (txHash: string) => {
     const clean = txHash.trim();
@@ -92,29 +100,26 @@ export function Receipts({ snapshot }: ReceiptsProps) {
   };
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-6">
-      <div className="space-y-1">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500">
-          <ShieldCheck className="h-4 w-4 text-emerald-600" />
-          Independent On-Chain &amp; Client-Side Verifier
-        </div>
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">
-          FMCSA 49 CFR 371.3 POD Receipt Cells
+    <div className="mx-auto max-w-[1080px] px-4 py-8 sm:px-6 space-y-6">
+      <div className="space-y-1.5">
+        <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[#0a0a0a]">
+          FMCSA 49 CFR 371.3 POD Receipt Verifier
         </h1>
-        <p className="text-sm text-zinc-600">
+        <p className="max-w-[68ch] text-sm text-[#525252]">
           Every settled Neto load anchors an immutable CKB Pudge Testnet Cell carrying shipper
           payment, exact broker commission, carrier net, dock detention, and POD preimage{" "}
-          <code className="font-mono text-xs">R</code>. Decode any CKB tx hash directly from Pudge
-          RPC and verify <code className="font-mono text-xs">SHA256(R) == H</code> in your browser.
+          <code className="font-mono text-xs text-[#0a0a0a]">R</code>. Decode any transaction
+          directly from Pudge RPC and verify{" "}
+          <code className="font-mono text-xs text-[#0a0a0a]">SHA256(R) == H</code> in your browser.
         </p>
       </div>
 
-      {/* Live Pudge RPC Cell Lookup Box */}
+      {/* Live Pudge RPC Lookup Card */}
       <Card>
         <CardHeader>
-          <div className="text-sm font-semibold text-zinc-950">
-            Verify Live CKB Pudge Testnet Cell via RPC (<code className="font-mono text-xs">get_transaction</code>)
-          </div>
+          <h2 className="text-sm font-semibold text-[#0a0a0a]">
+            Decode Live CKB Pudge Cell via RPC (<code className="font-mono text-xs">get_transaction</code>)
+          </h2>
         </CardHeader>
         <CardContent className="space-y-4">
           <form
@@ -128,8 +133,12 @@ export function Receipts({ snapshot }: ReceiptsProps) {
               type="text"
               value={txInput}
               onChange={(e) => setTxInput(e.target.value)}
-              placeholder="Paste CKB Pudge Testnet tx hash (0x...)"
-              className="flex-1 rounded-md border border-zinc-200 bg-white px-3 py-2 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none"
+              placeholder="Paste CKB Pudge Testnet tx hash (0x…)"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="search"
+              className="flex-1 rounded-[6px] border border-[#d4d4d4] bg-white px-3 py-2 font-mono text-base sm:text-xs text-[#0a0a0a] placeholder:text-[#8a8a8a] focus:border-[#141414] focus:outline-none"
             />
             <Button type="submit" disabled={inspecting || !txInput.trim()}>
               {inspecting ? (
@@ -142,95 +151,93 @@ export function Receipts({ snapshot }: ReceiptsProps) {
           </form>
 
           {inspectError && (
-            <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
+            <div className="flex items-center gap-2 rounded-[6px] border border-[#f5c2c0] bg-[#ffedea] px-3.5 py-2.5 text-xs text-[#831c1e]">
               <XCircle className="h-4 w-4 shrink-0" />
               {inspectError}
             </div>
           )}
 
           {onChainResult && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-4 space-y-3 text-xs">
+            <div className="rounded-[8px] border border-[#b7efc5] bg-[#dcfae5]/55 p-4 space-y-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="settled">
                     <CheckCircle2 className="h-3 w-3" />
                     {onChainResult.browserSha256Valid && onChainResult.cell.sha256Valid
-                      ? "ON-CHAIN CELL + SHA256(R) == H VALID"
-                      : "HASH MISMATCH"}
+                      ? "On-chain cell + SHA256(R) == H valid"
+                      : "Hash mismatch"}
                   </Badge>
-                  <Badge variant="dark">
-                    Pudge Status: {onChainResult.cell.txStatus.toUpperCase()}
-                  </Badge>
-                  <span className="font-mono text-[11px] text-zinc-600">
-                    via {onChainResult.cell.rpcEndpoint}
+                  <Badge variant="dark">Status: {onChainResult.cell.txStatus}</Badge>
+                  <span className="font-mono text-[11px] text-[#525252]">
+                    {onChainResult.cell.rpcEndpoint}
                   </span>
                 </div>
                 <a
                   href={onChainResult.cell.explorerUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-emerald-900 underline underline-offset-2"
+                  className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-[#04250e] underline underline-offset-2"
                 >
-                  Open on Pudge Explorer
+                  Pudge Explorer
                   <ExternalLink className="h-3 w-3" />
                 </a>
               </div>
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div className="rounded-md border border-emerald-200/70 bg-white p-3 space-y-1.5 tabular-nums">
-                  <div className="font-semibold text-zinc-900">
+                <div className="rounded-[6px] border border-[#b7efc5] bg-white p-3 space-y-1.5 tabular-nums">
+                  <div className="font-semibold text-[#0a0a0a]">
                     Decoded Cell Payload · Load #{onChainResult.cell.payload.loadId}
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-zinc-500">Corridor</span>
-                    <span className="font-medium text-zinc-900">
+                    <span className="text-[#666666]">Corridor</span>
+                    <span className="font-medium text-[#0a0a0a]">
                       {onChainResult.cell.payload.corridor}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-zinc-500">Shipper Paid</span>
+                    <span className="text-[#666666]">Shipper paid</span>
                     <strong>{formatCkb(onChainResult.cell.payload.shipperPaidCkb)}</strong>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-zinc-500">
-                      Broker Fee ({(onChainResult.cell.payload.brokerFeeBps / 100).toFixed(1)}%)
+                    <span className="text-[#666666]">
+                      Broker fee ({(onChainResult.cell.payload.brokerFeeBps / 100).toFixed(1)}%)
                     </span>
                     <strong>{formatCkb(onChainResult.cell.payload.brokerFeeCkb)}</strong>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-zinc-500">Carrier Net + Detention</span>
-                    <strong className="text-emerald-700">
+                    <span className="text-[#666666]">Carrier net + detention</span>
+                    <strong className="text-[#15803d]">
                       {formatCkb(onChainResult.cell.payload.carrierNetCkb)} +{" "}
                       {formatCkb(onChainResult.cell.payload.detentionTotalCkb)}
                     </strong>
                   </div>
                 </div>
 
-                <div className="rounded-md border border-emerald-200/70 bg-white p-3 space-y-1.5 font-mono text-[11px]">
-                  <div className="font-sans font-semibold text-zinc-900">
-                    CKB Output Cell #0 Metadata
+                <div className="rounded-[6px] border border-[#b7efc5] bg-white p-3 space-y-1.5 font-mono text-[11px]">
+                  <div className="font-sans font-semibold text-[#0a0a0a]">
+                    CKB Output Cell #0
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="text-zinc-500">Cell Capacity:</span>
-                    <span className="text-zinc-900">
+                    <span className="text-[#666666]">Cell capacity</span>
+                    <span className="text-[#0a0a0a]">
                       {onChainResult.cell.capacityCkb.toFixed(2)} CKB
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="text-zinc-500">Carrier Lock Args:</span>
-                    <span className="text-zinc-900">
+                    <span className="text-[#666666]">Carrier lock args</span>
+                    <span title={onChainResult.cell.lockScript.args} className="text-[#0a0a0a]">
                       {shortHash(onChainResult.cell.lockScript.args, 12, 6)}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="text-zinc-500">Payment Hash H:</span>
-                    <span className="text-zinc-900">
+                    <span className="text-[#666666]">Payment hash H</span>
+                    <span title={onChainResult.cell.payload.paymentHash} className="text-[#0a0a0a]">
                       {shortHash(onChainResult.cell.payload.paymentHash, 12, 8)}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="text-zinc-500">Recomputed SHA256(R):</span>
-                    <span className="text-emerald-700">
+                    <span className="text-[#666666]">SHA256(R)</span>
+                    <span title={onChainResult.cell.recomputedHash} className="text-[#15803d]">
                       {shortHash(onChainResult.cell.recomputedHash, 12, 8)}
                     </span>
                   </div>
@@ -242,28 +249,28 @@ export function Receipts({ snapshot }: ReceiptsProps) {
       </Card>
 
       {/* Archived Settled Receipts */}
-      <div className="space-y-4">
+      <div className="space-y-3">
         {receipts.map((r) => {
           const valid = verifiedMap[r.id];
           const isOnChain =
             r.source === "REAL_PUDGE_P0_CELL" || r.source === "REAL_PUDGE_LIVE";
           return (
             <Card key={r.id}>
-              <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <CardHeader className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-sm text-zinc-950">Load #{r.loadId}</span>
-                  <span className="text-xs text-zinc-500">{r.corridor}</span>
+                  <span className="font-semibold text-sm text-[#0a0a0a]">Load #{r.loadId}</span>
+                  <span className="text-xs text-[#666666]">{r.corridor}</span>
                   <Badge variant={isOnChain ? "settled" : "neutral"}>
                     {r.source === "REAL_PUDGE_LIVE"
-                      ? `LIVE PUDGE CELL (${(r.txStatus ?? "pending").toUpperCase()})`
+                      ? `Live Pudge Cell (${r.txStatus ?? "pending"})`
                       : r.source === "REAL_PUDGE_P0_CELL"
-                      ? "REAL PUDGE TESTNET CELL"
-                      : "SANDBOX RECEIPT"}
+                      ? "Pudge Testnet Cell"
+                      : "Sandbox receipt"}
                   </Badge>
                   {valid && (
                     <Badge variant="settled">
                       <CheckCircle2 className="h-3 w-3" />
-                      SHA256(R) == H VALID
+                      SHA256(R) == H valid
                     </Badge>
                   )}
                 </div>
@@ -282,7 +289,7 @@ export function Receipts({ snapshot }: ReceiptsProps) {
                   )}
                   <a href={r.explorerUrl} target="_blank" rel="noreferrer">
                     <Button variant="secondary" size="sm">
-                      Pudge Explorer
+                      Explorer
                       <ExternalLink className="h-3.5 w-3.5" />
                     </Button>
                   </a>
@@ -292,52 +299,62 @@ export function Receipts({ snapshot }: ReceiptsProps) {
                   </Button>
                 </div>
               </CardHeader>
-              <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-2 text-xs">
-                <div className="space-y-1.5 tabular-nums">
-                  <div className="flex justify-between">
-                    <span className="text-zinc-500">Shipper Paid</span>
-                    <strong className="text-zinc-950">
+              <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-2 text-[13px]">
+                <div className="divide-y divide-[#f0f0f0] tabular-nums">
+                  <div className="flex justify-between py-2">
+                    <span className="text-[#595959]">Shipper paid</span>
+                    <strong className="text-[#0a0a0a]">
                       {formatCkb(r.shipperPaidCkb)} ({formatUsd(r.shipperPaidCkb)})
                     </strong>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-zinc-500">
-                      Broker Commission ({(r.brokerFeeBps / 100).toFixed(1)}% exact)
+                  <div className="flex justify-between py-2">
+                    <span className="text-[#595959]">
+                      Broker commission ({(r.brokerFeeBps / 100).toFixed(1)}% exact)
                     </span>
-                    <strong className="text-zinc-950">
+                    <strong className="text-[#0a0a0a]">
                       {formatCkb(r.brokerFeeCkb)} ({formatUsd(r.brokerFeeCkb)})
                     </strong>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-zinc-500">Carrier Freight Net</span>
-                    <strong className="text-emerald-700">
+                  <div className="flex justify-between py-2">
+                    <span className="text-[#595959]">Carrier freight net</span>
+                    <strong className="text-[#15803d]">
                       {formatCkb(r.carrierNetCkb)} ({formatUsd(r.carrierNetCkb)})
                     </strong>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-zinc-500">
-                      Dock Detention ({r.detentionTicks} ticks, 0% skim)
+                  <div className="flex justify-between py-2">
+                    <span className="text-[#595959]">
+                      Dock detention ({r.detentionTicks} ticks, 0% skim)
                     </span>
-                    <strong className="text-amber-700">{formatCkb(r.detentionTotalCkb)}</strong>
+                    <strong className="text-[#92400e]">{formatCkb(r.detentionTotalCkb)}</strong>
                   </div>
                 </div>
 
-                <div className="space-y-1.5 font-mono text-[11px] bg-zinc-50 rounded-lg border border-zinc-100 p-3">
-                  <div className="flex justify-between gap-2">
-                    <span className="text-zinc-500">Payment Hash H:</span>
-                    <span className="text-zinc-900">{shortHash(r.paymentHash, 12, 8)}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-zinc-500">POD Preimage R:</span>
-                    <span className="text-emerald-700">{shortHash(r.preimage, 12, 8)}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-zinc-500">CKB Cell Tx:</span>
-                    <span className="text-zinc-900">{shortHash(r.txHash, 12, 8)}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-zinc-500">Settled At:</span>
-                    <span className="text-zinc-700">{new Date(r.settledAt).toLocaleString()}</span>
+                <div className="space-y-2 font-mono text-xs bg-[#f8f8f8] rounded-[6px] border border-[#e6e6e6] p-3">
+                  {[
+                    { k: `h-${r.id}`, label: "Payment hash H", val: r.paymentHash, cls: "text-[#0a0a0a]" },
+                    { k: `r-${r.id}`, label: "POD preimage R", val: r.preimage, cls: "text-[#15803d]" },
+                    { k: `tx-${r.id}`, label: "CKB cell tx", val: r.txHash, cls: "text-[#0a0a0a]" },
+                  ].map((row) => (
+                    <div key={row.k} className="flex items-center justify-between gap-2">
+                      <span className="text-[#666666]">{row.label}</span>
+                      <button
+                        type="button"
+                        title={`Copy ${row.val}`}
+                        onClick={() => copyText(row.k, row.val)}
+                        className={`inline-flex items-center gap-1 hover:underline cursor-pointer ${row.cls}`}
+                      >
+                        {shortHash(row.val, 12, 8)}
+                        {copiedKey === row.k ? (
+                          <Check className="h-3 w-3 text-[#15803d]" />
+                        ) : (
+                          <Copy className="h-3 w-3 text-[#a3a3a3]" />
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                  <div className="flex justify-between gap-2 pt-0.5 border-t border-[#e6e6e6]">
+                    <span className="text-[#666666]">Settled at</span>
+                    <span className="text-[#525252]">{new Date(r.settledAt).toLocaleString()}</span>
                   </div>
                 </div>
               </CardContent>
