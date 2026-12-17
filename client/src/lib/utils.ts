@@ -12,13 +12,6 @@ export function formatCkb(value: number): string {
   })} CKB`;
 }
 
-export function formatUsd(ckb: number, usdPerCkb = 15): string {
-  return `$${(ckb * usdPerCkb).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
-
 export function shortHash(hash: string | null | undefined, head = 8, tail = 6): string {
   if (!hash) return "—";
   if (hash.length <= head + tail + 3) return hash;

@@ -113,10 +113,12 @@ export const netoApi = {
     origin: string;
     destination: string;
     equipment: string;
-    shipperName?: string;
-    brokerName?: string;
-    carrierName?: string;
-    dockName?: string;
+    shipperName: string;
+    brokerName: string;
+    carrierName: string;
+    /** USDOT of the payee carrier; the server adds it to carrierName. */
+    carrierDot?: string;
+    dockName: string;
     carrierNetCkb: number;
     brokerFeeBps: number;
     freeTimeSec?: number;
@@ -125,7 +127,7 @@ export const netoApi = {
     paymentHash?: string;
     carrierAddress?: string;
     detentionFreeHours?: number;
-    detentionRateUsdPerHour?: number;
+    detentionRateCkbPerHour?: number;
   }) => postJson<{ load: LoadRecord; state: SystemSnapshot }>("/api/loads", payload),
 };
 

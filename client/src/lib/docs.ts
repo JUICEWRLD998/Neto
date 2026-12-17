@@ -70,10 +70,6 @@ export function num(n: number, max = 2): string {
   return n.toLocaleString("en-US", { maximumFractionDigits: max });
 }
 
-export function usd(ckb: number, rate: number): string {
-  return `$${(ckb * rate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
 export function detentionTerms(load: LoadRecord) {
   const interval = load.detentionTickIntervalSec;
   const perHour = interval > 0 ? (load.detentionRateCkbPerTick * 3600) / interval : 0;

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
 import { preimageFromHash, sha256Hex } from "@/lib/dock-key";
-import { formatCkb, formatUsd, shortHash } from "@/lib/utils";
+import { formatCkb, shortHash } from "@/lib/utils";
 import type { SystemSnapshot } from "@/types";
 
 interface ClaimPageProps {
@@ -99,7 +99,7 @@ export function ClaimPage({ snapshot, onSnapshot }: ClaimPageProps) {
             <div className="flex justify-between py-2.5">
               <span className="text-[var(--text-secondary)]">Freight (held in escrow)</span>
               <span className="font-medium text-[var(--text-primary)]">
-                {formatCkb(load.carrierNetCkb)} ({formatUsd(load.carrierNetCkb, load.usdPerCkb)})
+                {formatCkb(load.carrierNetCkb)}
               </span>
             </div>
             <div className="flex justify-between py-2.5">

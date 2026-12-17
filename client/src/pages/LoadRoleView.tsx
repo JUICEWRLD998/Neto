@@ -16,7 +16,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { QRCodeSVG } from "qrcode.react";
 import { netoApi } from "@/lib/api";
 import { claimUrl, createDockKey, getDockKey } from "@/lib/dock-key";
-import { cn, formatCkb, formatUsd, shortHash } from "@/lib/utils";
+import { cn, formatCkb, shortHash } from "@/lib/utils";
 import type { SystemSnapshot } from "@/types";
 
 interface LoadRoleViewProps {
@@ -257,7 +257,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
             <div className="flex justify-between py-2.5">
               <span className="text-[var(--text-secondary)]">Carrier net</span>
               <span className="font-medium text-[var(--text-primary)]">
-                {formatCkb(load.carrierNetCkb)} ({formatUsd(load.carrierNetCkb, load.usdPerCkb)})
+                {formatCkb(load.carrierNetCkb)}
               </span>
             </div>
             <div className="flex justify-between py-2.5">

@@ -173,7 +173,6 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
                 <span className="text-[var(--border-strong)]" aria-hidden="true">|</span>
                 <span>Photos: C. Steger (CC BY-SA 4.0), J. C. Fjellestad (CC BY 2.0)</span>
               </div>
-              <div>Testnet display scale: 1 CKB = ${snapshot?.usdPerCkb ?? 15}</div>
             </div>
           </footer>
         )}
@@ -243,7 +242,7 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
               )}
             </div>
             <div className="text-[var(--text-muted)] tabular-nums">
-              Fiber v0.10.1 · 1 CKB = ${snapshot?.usdPerCkb ?? 15}
+              Fiber v0.10.1 on CKB Pudge testnet
             </div>
           </div>
         </div>

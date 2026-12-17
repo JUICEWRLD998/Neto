@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
 import { createDockKey } from "@/lib/dock-key";
-import { cn, formatCkb, formatUsd, shortHash } from "@/lib/utils";
+import { cn, formatCkb, shortHash } from "@/lib/utils";
 import type { LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
 
 interface DispatchBoardProps {
@@ -17,44 +17,7 @@ interface DispatchBoardProps {
 
 const EASE_OUT: [number, number, number, number] = [0.2, 0, 0, 1];
 
-const LANE_PRESETS = [
-  {
-    label: "Chicago → Atlanta",
-    origin: "Chicago, IL",
-    destination: "Atlanta, GA",
-    equipment: "53' Reefer",
-    dockName: "Peachtree Cold Storage · Bay B-14",
-    carrierNetCkb: 100,
-    brokerFeeBps: 800,
-  },
-  {
-    label: "Dallas → Memphis",
-    origin: "Dallas, TX",
-    destination: "Memphis, TN",
-    equipment: "53' Dry Van",
-    dockName: "MidSouth Distribution · Gate 7",
-    carrierNetCkb: 65,
-    brokerFeeBps: 600,
-  },
-  {
-    label: "Los Angeles → Phoenix",
-    origin: "Los Angeles, CA",
-    destination: "Phoenix, AZ",
-    equipment: "48' Flatbed",
-    dockName: "Sonoran Steel Yard · Dock 3",
-    carrierNetCkb: 80,
-    brokerFeeBps: 750,
-  },
-  {
-    label: "Jakarta → Surabaya",
-    origin: "Jakarta, ID",
-    destination: "Surabaya, ID",
-    equipment: "20' Reefer",
-    dockName: "Tanjung Perak Cold Hub · Bay 4",
-    carrierNetCkb: 50,
-    brokerFeeBps: 500,
-  },
-];
+const BROKER_NAME_KEY = "neto.brokerName";
 
 type FilterTab = "all" | "active" | "settled" | "draft";
 
@@ -84,21 +47,23 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const [origin, setOrigin] = useState("Dallas, TX");
-  const [destination, setDestination] = useState("Memphis, TN");
-  const [equipment, setEquipment] = useState("53' Dry Van");
-  const [dockName, setDockName] = useState("MidSouth Distribution · Gate 7");
-  const [carrierNetCkb, setCarrierNetCkb] = useState(60);
-  const [brokerFeePct, setBrokerFeePct] = useState(7.5);
-  const [freeTimeSec, setFreeTimeSec] = useState(5);
+  const [shipperName, setShipperName] = useState("");
+  const [brokerName, setBrokerName] = useState(() => localStorage.getItem(BROKER_NAME_KEY) ?? "");
+  const [carrierLegalName, setCarrierLegalName] = useState("");
+  const [carrierDot, setCarrierDot] = useState("");
+  const [origin, setOrigin] = useState("");
+  const [destination, setDestination] = useState("");
+  const [equipment, setEquipment] = useState("");
+  const [dockName, setDockName] = useState("");
+  const [carrierNetCkb, setCarrierNetCkb] = useState<number | "">("");
+  const [brokerFeePct, setBrokerFeePct] = useState<number | "">("");
   const [dispatchNow, setDispatchNow] = useState(true);
   const [carrierAddress, setCarrierAddress] = useState("");
-  const [detentionFreeHours, setDetentionFreeHours] = useState(2);
-  const [detentionRateUsdPerHour, setDetentionRateUsdPerHour] = useState(75);
+  const [detentionFreeHours, setDetentionFreeHours] = useState<number | "">(2);
+  const [detentionRateCkbPerHour, setDetentionRateCkbPerHour] = useState<number | "">("");
 
   const loads = snapshot?.loads ?? [];
   const receipts = snapshot?.receipts ?? [];
-  const usdScale = snapshot?.usdPerCkb ?? 15;
 
   const metrics = useMemo(() => {
     const activeEscrowCkb = loads
@@ -145,35 +110,31 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
   const safePage = Math.min(page, pageCount - 1);
   const pageLoads = filteredLoads.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
 
-  const previewBrokerFee = Number(((carrierNetCkb * brokerFeePct) / 100).toFixed(2));
-  const previewTotalLock = Number((carrierNetCkb + previewBrokerFee).toFixed(2));
-
-  const applyPreset = (p: (typeof LANE_PRESETS)[number]) => {
-    setOrigin(p.origin);
-    setDestination(p.destination);
-    setEquipment(p.equipment);
-    setDockName(p.dockName);
-    setCarrierNetCkb(p.carrierNetCkb);
-    setBrokerFeePct(p.brokerFeeBps / 100);
-  };
+  const netNum = Number(carrierNetCkb) || 0;
+  const feeNum = Number(brokerFeePct) || 0;
+  const previewBrokerFee = Number(((netNum * feeNum) / 100).toFixed(2));
+  const previewTotalLock = Number((netNum + previewBrokerFee).toFixed(2));
 
   const handleCreateLoad = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     setFormError(null);
     try {
+      localStorage.setItem(BROKER_NAME_KEY, brokerName.trim());
       const res = await netoApi.createLoad({
-        origin,
-        destination,
-        equipment,
-        dockName,
-        carrierNetCkb,
-        brokerFeeBps: Math.round(brokerFeePct * 100),
-        freeTimeSec,
-        detentionRateCkbPerTick: 0.5,
+        shipperName: shipperName.trim(),
+        brokerName: brokerName.trim(),
+        carrierName: carrierLegalName.trim(),
+        carrierDot: carrierDot.trim(),
+        origin: origin.trim(),
+        destination: destination.trim(),
+        equipment: equipment.trim(),
+        dockName: dockName.trim(),
+        carrierNetCkb: netNum,
+        brokerFeeBps: Math.round(feeNum * 100),
         ...(carrierAddress.trim() ? { carrierAddress: carrierAddress.trim() } : {}),
-        detentionFreeHours,
-        detentionRateUsdPerHour,
+        detentionFreeHours: Number(detentionFreeHours) || 0,
+        detentionRateCkbPerHour: Number(detentionRateCkbPerHour) || 0,
       });
       onSnapshot(res.state);
       if (dispatchNow) {
@@ -220,7 +181,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
             {formatCkb(metrics.settledVolumeCkb)}
           </div>
           <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-            {formatUsd(metrics.settledVolumeCkb, usdScale)} · {metrics.settledCount} receipts
+            {metrics.settledCount} on-chain receipts
           </div>
         </div>
 
@@ -314,7 +275,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                     <div className="flex items-center justify-between gap-3 text-[12px] tabular-nums text-[var(--text-muted)]">
                       <span>{load.equipment}</span>
                       <span className="font-medium text-[var(--text-secondary)]">
-                        {formatCkb(load.carrierNetCkb)} · {formatUsd(load.carrierNetCkb, usdScale)}
+                        {formatCkb(load.carrierNetCkb)}
                       </span>
                     </div>
                   </Link>
@@ -363,9 +324,6 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                     </td>
                     <td className="px-5 py-3.5 text-right font-medium text-[var(--text-primary)]">
                       {formatCkb(load.carrierNetCkb)}
-                      <div className="text-[12px] font-normal text-[var(--text-muted)]">
-                        {formatUsd(load.carrierNetCkb, usdScale)}
-                      </div>
                     </td>
                     <td className="px-5 py-3.5 text-right text-[var(--text-primary)]">
                       {formatCkb(load.brokerFeeCkb)}
@@ -445,7 +403,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
               animate={{ opacity: 1, transform: "scale(1)" }}
               exit={reduceMotion ? { opacity: 0 } : { opacity: 0, transform: "scale(0.97)" }}
               transition={{ duration: 0.18, ease: EASE_OUT }}
-              className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl"
+              className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)]"
             >
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
                 <h2
@@ -465,17 +423,49 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
               </div>
 
               <form onSubmit={handleCreateLoad} className="p-5 space-y-4 text-[13px]">
-                <div className="flex flex-wrap gap-1.5">
-                  {LANE_PRESETS.map((p) => (
-                    <button
-                      key={p.label}
-                      type="button"
-                      onClick={() => applyPreset(p)}
-                      className="rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[12px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
-                    >
-                      {p.label}
-                    </button>
-                  ))}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-[12px] text-[var(--text-secondary)]">Shipper</span>
+                    <input
+                      required
+                      value={shipperName}
+                      onChange={(e) => setShipperName(e.target.value)}
+                      className={inputClass}
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[12px] text-[var(--text-secondary)]">Broker (your company)</span>
+                    <input
+                      required
+                      value={brokerName}
+                      onChange={(e) => setBrokerName(e.target.value)}
+                      className={inputClass}
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_160px]">
+                  <label className="space-y-1">
+                    <span className="text-[12px] text-[var(--text-secondary)]">Carrier legal name</span>
+                    <input
+                      required
+                      value={carrierLegalName}
+                      onChange={(e) => setCarrierLegalName(e.target.value)}
+                      className={inputClass}
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[12px] text-[var(--text-secondary)]">Carrier USDOT</span>
+                    <input
+                      required
+                      value={carrierDot}
+                      onChange={(e) => setCarrierDot(e.target.value)}
+                      className={inputClass}
+                      inputMode="numeric"
+                      pattern="(DOT-?)?[0-9]{5,8}"
+                      title="5 to 8 digit USDOT number"
+                    />
+                  </label>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -520,19 +510,19 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                   </label>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="space-y-1">
                     <span className="text-[12px] text-[var(--text-secondary)]">
-                      Carrier net (CKB)
+                      Carrier pay (CKB)
                     </span>
                     <input
                       type="number"
-                      min={10}
+                      min={1}
                       max={250}
-                      step={5}
+                      step={1}
                       required
                       value={carrierNetCkb}
-                      onChange={(e) => setCarrierNetCkb(Number(e.target.value))}
+                      onChange={(e) => setCarrierNetCkb(e.target.value === "" ? "" : Number(e.target.value))}
                       className={cn(inputClass, "tabular-nums")}
                     />
                   </label>
@@ -545,21 +535,9 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                       step={0.5}
                       required
                       value={brokerFeePct}
-                      onChange={(e) => setBrokerFeePct(Number(e.target.value))}
+                      onChange={(e) => setBrokerFeePct(e.target.value === "" ? "" : Number(e.target.value))}
                       className={cn(inputClass, "tabular-nums")}
                     />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[12px] text-[var(--text-secondary)]">Free dock time</span>
-                    <select
-                      value={freeTimeSec}
-                      onChange={(e) => setFreeTimeSec(Number(e.target.value))}
-                      className={inputClass}
-                    >
-                      <option value={5}>5s (testnet)</option>
-                      <option value={15}>15s</option>
-                      <option value={60}>60s</option>
-                    </select>
                   </label>
                 </div>
 
@@ -588,18 +566,19 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                         min={0}
                         step={0.5}
                         value={detentionFreeHours}
-                        onChange={(e) => setDetentionFreeHours(Number(e.target.value))}
+                        onChange={(e) => setDetentionFreeHours(e.target.value === "" ? "" : Number(e.target.value))}
                         className={cn(inputClass, "tabular-nums")}
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--text-muted)]">Rate (USD/hour)</span>
+                      <span className="text-[11px] text-[var(--text-muted)]">Rate (CKB per hour)</span>
                       <input
                         type="number"
                         min={0}
-                        step={5}
-                        value={detentionRateUsdPerHour}
-                        onChange={(e) => setDetentionRateUsdPerHour(Number(e.target.value))}
+                        step={1}
+                        required
+                        value={detentionRateCkbPerHour}
+                        onChange={(e) => setDetentionRateCkbPerHour(e.target.value === "" ? "" : Number(e.target.value))}
                         className={cn(inputClass, "tabular-nums")}
                       />
                     </label>
@@ -609,10 +588,10 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                 <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 space-y-1.5 tabular-nums">
                   <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>Carrier net</span>
-                    <span className="text-[var(--text-primary)]">{formatCkb(carrierNetCkb)}</span>
+                    <span className="text-[var(--text-primary)]">{formatCkb(netNum)}</span>
                   </div>
                   <div className="flex justify-between text-[var(--text-secondary)]">
-                    <span>Broker fee ({brokerFeePct.toFixed(1)}%)</span>
+                    <span>Broker fee ({feeNum.toFixed(1)}%)</span>
                     <span className="text-[var(--text-primary)]">
                       +{formatCkb(previewBrokerFee)}
                     </span>
@@ -620,7 +599,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                   <div className="flex justify-between border-t border-[var(--border-default)] pt-1.5 font-medium text-[var(--text-primary)]">
                     <span>Total escrow lock</span>
                     <span>
-                      {formatCkb(previewTotalLock)} ({formatUsd(previewTotalLock, usdScale)})
+                      {formatCkb(previewTotalLock)}
                     </span>
                   </div>
                 </div>

@@ -111,20 +111,24 @@ const ENDPOINTS: Endpoint[] = [
     summary:
       "Create a load. With dispatchImmediately, you must also send paymentHash: H = SHA256(R) generated on the dock's device. The server never sees R.",
     body: `{
+  "shipperName": "<shipper legal name>",
+  "brokerName": "<your brokerage>",
+  "carrierName": "<carrier legal name>",
+  "carrierDot": "1234567",    // payee USDOT, checked at the door
   "origin": "Dallas, TX",
   "destination": "Memphis, TN",
   "equipment": "53' Dry Van",
-  "dockName": "MidSouth Distribution · Gate 7",
-  "carrierName": "Acme Freight (DOT 1234567)",
+  "dockName": "<receiving dock>",
   "carrierNetCkb": 60,        // 1 to 300
   "brokerFeeBps": 750,        // 100 to 2000
-  "freeTimeSec": 5,
+  "detentionFreeHours": 2,
+  "detentionRateCkbPerHour": 30,
   "dispatchImmediately": true,
   "paymentHash": "0x9f2c…e1"  // SHA256(R)
 }`,
     curl: `curl -X POST $NETO/api/loads \\
   -H "Content-Type: application/json" \\
-  -d '{"origin":"Dallas, TX","destination":"Memphis, TN","carrierNetCkb":60,"brokerFeeBps":750,"dispatchImmediately":true,"paymentHash":"0x9f2c…e1"}'`,
+  -d @load.json`,
     response: LOAD_SNIPPET,
   },
   {
@@ -225,7 +229,7 @@ const ENDPOINTS: Endpoint[] = [
     method: "GET",
     path: "/api/fmcsa/:dot",
     summary:
-      "FMCSA authority lookup. source is FMCSA_QCMOBILE with a web key configured, otherwise DEMO_DIRECTORY.",
+      "FMCSA authority lookup. source is FMCSA_QCMOBILE with a web key configured. Without one, authority is UNVERIFIED and source NOT_CONFIGURED.",
     curl: `curl $NETO/api/fmcsa/1234567`,
     response: `{
   "dot": "1234567",

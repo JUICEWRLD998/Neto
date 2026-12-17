@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { cn, shortHash } from "@/lib/utils";
-import { downloadBlob, fmtDateTime, fmtMs, isRealReceipt, num, receiptForLoad, toCsv, usd } from "@/lib/docs";
+import { downloadBlob, fmtDateTime, fmtMs, isRealReceipt, num, receiptForLoad, toCsv } from "@/lib/docs";
 import type { LoadRecord, PodReceipt, SystemSnapshot } from "@/types";
 
 interface Row {
@@ -68,7 +68,7 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
   const [netDays, setNetDays] = useState(30);
   const [factorPct, setFactorPct] = useState(2.5);
 
-  const rate = snapshot?.usdPerCkb ?? 0;
+  const ckb = (n: number) => `${num(n)} CKB`;
 
   const rows: Row[] = useMemo(() => {
     if (!snapshot) return [];
@@ -145,7 +145,6 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
   const exportCsv = () => {
     const header = [
       "load_id", "reference", "route", "status", "carrier_net_ckb", "broker_fee_ckb", "detention_ckb", "shipper_total_ckb",
-      "carrier_net_usd", "broker_fee_usd", "detention_usd", "shipper_total_usd", "usd_per_ckb_testnet_scale",
       "settled_at", "settled_via", "receipt_tx",
     ];
     const lines = snapshot.loads.map((l) => {
@@ -154,10 +153,8 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
       const fee = r ? r.brokerFeeCkb : l.brokerFeeCkb;
       const det = r ? r.detentionTotalCkb : l.detentionTotalCkb;
       const tot = r ? r.shipperPaidCkb : l.shipperTotalCkb;
-      const d2 = (n: number) => (n * rate).toFixed(2);
       return [
         l.id, l.reference, `${l.origin} to ${l.destination}`, l.status, net, fee, det, tot,
-        d2(net), d2(fee), d2(det), d2(tot), rate,
         r ? r.settledAt : "", r ? viaLabel(l.settledVia) : "", r ? r.txHash : "",
       ];
     });
@@ -181,7 +178,7 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
         <div>
           <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-primary)]">Money</h1>
           <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
-            Settled freight, broker margin and detention. USD is a testnet display scale of {rate} USD per CKB, not a market price.
+            Settled freight, broker margin and detention, in CKB, from loads with an on-chain receipt.
           </p>
         </div>
         <Button variant="secondary" onClick={exportCsv} disabled={snapshot.loads.length === 0}>
@@ -190,9 +187,9 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
       </div>
 
       <section aria-label="Key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Settled volume" value={usd(volume, rate)} sub={`${num(volume)} CKB · ${rows.length} load${rows.length === 1 ? "" : "s"}`} />
-        <Kpi label="Broker margin earned" value={usd(margin, rate)} sub={`${num(margin)} CKB${volume > 0 ? ` · ${num((margin / volume) * 100, 1)}% of volume` : ""}`} />
-        <Kpi label="Detention paid to carriers" value={usd(detention, rate)} sub={`${num(detention)} CKB`} />
+        <Kpi label="Settled volume" value={ckb(volume)} sub={`${rows.length} load${rows.length === 1 ? "" : "s"}`} />
+        <Kpi label="Broker margin earned" value={ckb(margin)} sub={volume > 0 ? `${num((margin / volume) * 100, 1)}% of volume` : undefined} />
+        <Kpi label="Detention paid to carriers" value={ckb(detention)} sub="Streamed during the wait" />
         <Kpi label="Average settle time" value={fmtMs(avgMs)} sub={withMs.length ? `across ${withMs.length} load${withMs.length === 1 ? "" : "s"}` : "no timed settlements yet"} />
       </section>
 
@@ -244,10 +241,10 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
                       <div className="text-[11px] text-[var(--text-muted)]">{fmtDateTime(r.receipt.settledAt)}</div>
                     </td>
                     <td className="max-w-[220px] px-4 py-3 text-[var(--text-secondary)]">{r.route}</td>
-                    <td className="px-4 py-3 text-right">{num(r.carrierNet)}<div className="text-[11px] text-[var(--text-muted)]">{usd(r.carrierNet, rate)}</div></td>
-                    <td className="px-4 py-3 text-right">{num(r.brokerFee)}<div className="text-[11px] text-[var(--text-muted)]">{usd(r.brokerFee, rate)}</div></td>
-                    <td className="px-4 py-3 text-right">{num(r.detention)}<div className="text-[11px] text-[var(--text-muted)]">{usd(r.detention, rate)}</div></td>
-                    <td className="px-4 py-3 text-right font-medium text-[var(--text-primary)]">{num(r.shipperTotal)}<div className="text-[11px] font-normal text-[var(--text-muted)]">{usd(r.shipperTotal, rate)}</div></td>
+                    <td className="px-4 py-3 text-right">{num(r.carrierNet)}</td>
+                    <td className="px-4 py-3 text-right">{num(r.brokerFee)}</td>
+                    <td className="px-4 py-3 text-right">{num(r.detention)}</td>
+                    <td className="px-4 py-3 text-right font-medium text-[var(--text-primary)]">{num(r.shipperTotal)}</td>
                     <td className="px-4 py-3 text-right">{fmtMs(r.settleMs)}</td>
                     <td className="px-4 py-3"><Badge variant={r.load.settledVia === "own-node" ? "settled" : "neutral"}>{r.via}</Badge></td>
                     <td className="px-4 py-3 text-right">
@@ -296,8 +293,8 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-[8px] border border-[var(--border-subtle)] p-4">
               <div className="text-[12px] text-[var(--text-secondary)]">Factoring cost avoided</div>
-              <div className="mt-1 text-[20px] font-semibold tabular-nums text-[var(--text-primary)]">{usd(avoidedCkb, rate)}</div>
-              <div className="text-[12px] tabular-nums text-[var(--text-muted)]">{num(avoidedCkb)} CKB across {rows.length} load{rows.length === 1 ? "" : "s"}</div>
+              <div className="mt-1 text-[20px] font-semibold tabular-nums text-[var(--text-primary)]">{ckb(avoidedCkb)}</div>
+              <div className="text-[12px] tabular-nums text-[var(--text-muted)]">across {rows.length} load{rows.length === 1 ? "" : "s"}</div>
             </div>
             <div className="rounded-[8px] border border-[var(--border-subtle)] p-4">
               <div className="text-[12px] text-[var(--text-secondary)]">Days to cash saved, per load</div>
@@ -306,7 +303,7 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
             </div>
             <div className="rounded-[8px] border border-[var(--border-subtle)] p-4">
               <div className="text-[12px] text-[var(--text-secondary)]">Average per load</div>
-              <div className="mt-1 text-[20px] font-semibold tabular-nums text-[var(--text-primary)]">{usd(rows.length ? avoidedCkb / rows.length : 0, rate)}</div>
+              <div className="mt-1 text-[20px] font-semibold tabular-nums text-[var(--text-primary)]">{ckb(rows.length ? avoidedCkb / rows.length : 0)}</div>
               <div className="text-[12px] tabular-nums text-[var(--text-muted)]">factoring fee not paid</div>
             </div>
           </div>
@@ -325,17 +322,17 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
                 <tr className="border-b border-[var(--border-subtle)]">
                   <th scope="row" className="py-2.5 pr-3 text-left font-medium text-[var(--text-primary)]">Neto: paid at delivery</th>
                   <td className="py-2.5 pr-3 text-right">At delivery</td>
-                  <td className="py-2.5 text-right">{usd(0, rate)}</td>
+                  <td className="py-2.5 text-right">0 CKB</td>
                 </tr>
                 <tr className="border-b border-[var(--border-subtle)]">
                   <th scope="row" className="py-2.5 pr-3 text-left font-medium text-[var(--text-primary)]">Wait for net terms</th>
                   <td className="py-2.5 pr-3 text-right">After {num(netDays)} days</td>
-                  <td className="py-2.5 text-right">{usd(0, rate)}</td>
+                  <td className="py-2.5 text-right">0 CKB</td>
                 </tr>
                 <tr>
                   <th scope="row" className="py-2.5 pr-3 text-left font-medium text-[var(--text-primary)]">Sell invoice to a factor</th>
                   <td className="py-2.5 pr-3 text-right">Within a few days</td>
-                  <td className="py-2.5 text-right">{usd(avoidedCkb, rate)} ({num(factorPct, 2)}%)</td>
+                  <td className="py-2.5 text-right">{ckb(avoidedCkb)} ({num(factorPct, 2)}%)</td>
                 </tr>
               </tbody>
             </table>

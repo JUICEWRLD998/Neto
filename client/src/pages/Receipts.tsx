@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
-import { formatCkb, formatUsd, shortHash } from "@/lib/utils";
+import { formatCkb, shortHash } from "@/lib/utils";
 import type { PodReceipt, SystemSnapshot, VerifiedOnChainPodCell } from "@/types";
 
 interface ReceiptsProps {
@@ -338,7 +338,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
                   <div className="flex justify-between py-2">
                     <span className="text-[var(--text-secondary)]">Shipper paid</span>
                     <span className="font-medium text-[var(--text-primary)]">
-                      {formatCkb(r.shipperPaidCkb)} ({formatUsd(r.shipperPaidCkb)})
+                      {formatCkb(r.shipperPaidCkb)}
                     </span>
                   </div>
                   <div className="flex justify-between py-2">

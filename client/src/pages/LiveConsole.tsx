@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
 import { claimUrl, createDockKey, getDockKey } from "@/lib/dock-key";
-import { cn, formatCkb, formatUsd, shortHash } from "@/lib/utils";
+import { cn, formatCkb, shortHash } from "@/lib/utils";
 import type { LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
 
 interface LiveConsoleProps {
@@ -86,12 +86,12 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
   const [actionError, setActionError] = useState<string | null>(null);
   const [ownNodeOpen, setOwnNodeOpen] = useState(false);
   const [releaseQrOpen, setReleaseQrOpen] = useState(false);
-  const [presentedDot, setPresentedDot] = useState("DOT-3910421");
+  const [presentedDot, setPresentedDot] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const [sealNumber, setSealNumber] = useState("SL-88412");
-  const [reeferTempF, setReeferTempF] = useState("-9.2°F (In Spec)");
-  const [inspectorName, setInspectorName] = useState("D. Okafor · Bay B-14");
+  const [sealNumber, setSealNumber] = useState("");
+  const [reeferTempF, setReeferTempF] = useState("");
+  const [inspectorName, setInspectorName] = useState("");
 
   const reduceMotion = useReducedMotion();
 
@@ -155,7 +155,6 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
 
   const inFlight = ["LOCKED", "AT_DOCK", "DETENTION"].includes(load.status);
   const stepIdx = currentStepIndex(load.status);
-  const usdScale = load.usdPerCkb;
   const matchedReceipt = snapshot.receipts.find((r) => r.txHash === load.ckbReceiptTxHash);
 
   // The release key R lives only on the device that locked the load (the dock's device).
@@ -379,6 +378,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                       <span className="text-[12px] text-[var(--text-secondary)]">Trailer seal</span>
                       <input
                         value={sealNumber}
+                        placeholder="Seal number on the trailer"
                         onChange={(e) => setSealNumber(e.target.value)}
                         className={cn(inputClass, "font-mono")}
                       />
@@ -389,6 +389,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                       </span>
                       <input
                         value={reeferTempF}
+                        placeholder="e.g. -9°F, in spec"
                         onChange={(e) => setReeferTempF(e.target.value)}
                         className={inputClass}
                       />
@@ -399,6 +400,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                       </span>
                       <input
                         value={inspectorName}
+                        placeholder="Your name"
                         onChange={(e) => setInspectorName(e.target.value)}
                         className={inputClass}
                       />
@@ -418,23 +420,23 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                       <input
                         aria-label="USDOT number of the truck at the door"
                         value={presentedDot}
+                        placeholder="USDOT on the truck"
+                        inputMode="numeric"
                         onChange={(e) => setPresentedDot(e.target.value)}
                         className={cn(inputClass, "font-mono sm:max-w-[200px]")}
                       />
                       <Button
                         size="sm"
                         variant="secondary"
-                        disabled={busyAction !== null}
+                        disabled={busyAction !== null || !presentedDot.trim()}
                         onClick={() =>
-                          runAction("carrier-check", () => netoApi.carrierCheck(load.id, presentedDot))
+                          runAction("carrier-check", () => netoApi.carrierCheck(load.id, presentedDot.trim()))
                         }
                       >
                         {busyAction === "carrier-check" ? "Checking…" : "Check carrier"}
                       </Button>
                       <span className="text-[12px] text-[var(--text-muted)]">
-                        {lastCheck
-                          ? "Try a different DOT to see a double-brokered load caught."
-                          : "Release stays locked until the carrier at the door is checked."}
+                        {lastCheck ? null : "Release stays locked until the carrier at the door is checked."}
                       </span>
                     </div>
                     {lastCheck && (
@@ -520,7 +522,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                       onClick={() =>
                         runAction("reject", () =>
                           netoApi.rejectLoad(load.id, {
-                            reason: `Seal ${sealNumber} / cargo rejected`,
+                            reason: sealNumber.trim() ? `Cargo rejected at the dock (seal ${sealNumber.trim()})` : "Cargo rejected at the dock",
                             inspectorName,
                           })
                         )
@@ -660,9 +662,6 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                     <div className="font-medium text-[var(--text-primary)]">
                       {formatCkb(load.carrierNetCkb)}
                     </div>
-                    <div className="text-[12px] text-[var(--text-muted)]">
-                      {formatUsd(load.carrierNetCkb, usdScale)}
-                    </div>
                   </div>
                 </div>
 
@@ -679,9 +678,6 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                     <div className="font-medium text-[var(--text-primary)]">
                       {formatCkb(load.brokerFeeCkb)}
                     </div>
-                    <div className="text-[12px] text-[var(--text-muted)]">
-                      {formatUsd(load.brokerFeeCkb, usdScale)}
-                    </div>
                   </div>
                 </div>
 
@@ -696,16 +692,13 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                     <div className="font-medium text-[var(--text-primary)]">
                       {formatCkb(load.detentionTotalCkb)}
                     </div>
-                    <div className="text-[12px] text-[var(--text-muted)]">
-                      {formatUsd(load.detentionTotalCkb, usdScale)}
-                    </div>
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between bg-[var(--bg-elevated)] px-5 py-3.5 font-semibold">
                   <span className="text-[var(--text-primary)]">Shipper total escrow</span>
                   <span className="text-[var(--text-primary)]">
-                    {formatCkb(load.shipperTotalCkb)} ({formatUsd(load.shipperTotalCkb, usdScale)})
+                    {formatCkb(load.shipperTotalCkb)}
                   </span>
                 </div>
               </div>

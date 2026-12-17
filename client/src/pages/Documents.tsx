@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { detentionTerms, fmtDateTime, fmtDuration, num, receiptForLoad, usd } from "@/lib/docs";
+import { detentionTerms, fmtDateTime, fmtDuration, num, receiptForLoad } from "@/lib/docs";
 import type { LoadRecord, PodReceipt, SystemSnapshot } from "@/types";
 
 type DocKey = "rate" | "bol" | "pod";
@@ -95,12 +95,12 @@ function carrierIds(load: LoadRecord) {
   return { dot, mc, verified: load.carrierCheck?.match ?? null, authority: load.carrierCheck?.fmcsa?.authority ?? null };
 }
 
-function RateConfirmation({ load, rate }: { load: LoadRecord; rate: number }) {
+function RateConfirmation({ load }: { load: LoadRecord }) {
   const t = detentionTerms(load);
   const ids = carrierIds(load);
-  const rows: Array<[string, string, string]> = [
-    ["Carrier net (line haul)", `${num(load.carrierNetCkb)} CKB`, usd(load.carrierNetCkb, rate)],
-    [`Broker hop fee (${num(load.brokerFeeBps / 100)}%, disclosed)`, `${num(load.brokerFeeCkb)} CKB`, usd(load.brokerFeeCkb, rate)],
+  const rows: Array<[string, string]> = [
+    ["Carrier net (line haul)", num(load.carrierNetCkb)],
+    [`Broker hop fee (${num(load.brokerFeeBps / 100)}%, disclosed)`, num(load.brokerFeeCkb)],
   ];
   return (
     <>
@@ -114,7 +114,7 @@ function RateConfirmation({ load, rate }: { load: LoadRecord; rate: number }) {
             {ids.dot ? ids.dot : "DOT not on file"}
             {" / "}
             {ids.mc ? `MC ${ids.mc}` : "MC not on file"}
-            {ids.authority && ` (FMCSA authority: ${ids.authority.toLowerCase()})`}
+            {ids.authority && ids.authority !== "UNVERIFIED" && ` (FMCSA authority: ${ids.authority.toLowerCase()})`}
           </Field>
         </Grid>
       </Section>
@@ -132,26 +132,23 @@ function RateConfirmation({ load, rate }: { load: LoadRecord; rate: number }) {
             <tr className="border-b border-neutral-300 text-left text-[11px] font-medium text-neutral-500">
               <th className="py-1.5 font-semibold">Item</th>
               <th className="py-1.5 text-right font-semibold">CKB</th>
-              <th className="py-1.5 text-right font-semibold">USD (testnet scale)</th>
             </tr>
           </thead>
           <tbody className="tabular-nums">
-            {rows.map(([a, b, c]) => (
+            {rows.map(([a, b]) => (
               <tr key={a} className="border-b border-neutral-200">
                 <td className="py-1.5 pr-2">{a}</td>
-                <td className="py-1.5 text-right">{b.replace(" CKB", "")}</td>
-                <td className="py-1.5 text-right">{c}</td>
+                <td className="py-1.5 text-right">{b}</td>
               </tr>
             ))}
             <tr className="font-bold">
               <td className="py-2">Total payable by shipper</td>
               <td className="py-2 text-right">{num(load.shipperTotalCkb)}</td>
-              <td className="py-2 text-right">{usd(load.shipperTotalCkb, rate)}</td>
             </tr>
           </tbody>
         </table>
         <p className="mt-2 text-[11px] text-neutral-500">
-          USD is a testnet display scale of {rate} USD per CKB, not a market price. Broker fee is disclosed up front; the carrier
+          Amounts are in CKB. Broker fee is disclosed up front; the carrier
           receives the full carrier net.
         </p>
       </Section>
@@ -229,7 +226,7 @@ function BillOfLading({ load }: { load: LoadRecord }) {
   );
 }
 
-function ProofOfDelivery({ load, receipt, rate }: { load: LoadRecord; receipt: PodReceipt | undefined; rate: number }) {
+function ProofOfDelivery({ load, receipt }: { load: LoadRecord; receipt: PodReceipt | undefined }) {
   const settled = load.status === "SETTLED";
   const verifyUrl =
     receipt && typeof window !== "undefined"
@@ -286,7 +283,7 @@ function ProofOfDelivery({ load, receipt, rate }: { load: LoadRecord; receipt: P
           </Section>
           <Section title="Payment">
             <Grid>
-              <Field label="Carrier net">{num(receipt?.carrierNetCkb ?? load.carrierNetCkb)} CKB ({usd(receipt?.carrierNetCkb ?? load.carrierNetCkb, rate)})</Field>
+              <Field label="Carrier net">{num(receipt?.carrierNetCkb ?? load.carrierNetCkb)} CKB</Field>
               <Field label="Detention paid">{num(receipt?.detentionTotalCkb ?? load.detentionTotalCkb)} CKB ({receipt?.detentionTicks ?? load.detentionTicksCount} ticks)</Field>
             </Grid>
           </Section>
@@ -370,7 +367,6 @@ export function Documents({ snapshot }: { snapshot: SystemSnapshot | null }) {
     );
   }
 
-  const rate = snapshot.usdPerCkb;
   const receipt = receiptForLoad(snapshot.receipts, load.id);
   const current = TABS.find((t) => t.key === tab)!;
 
@@ -439,9 +435,9 @@ export function Documents({ snapshot }: { snapshot: SystemSnapshot | null }) {
             className="mx-auto w-full max-w-[794px] rounded-[6px] border border-neutral-300 bg-white p-5 text-neutral-900 shadow-sm sm:p-10"
             style={{ colorScheme: "light" }}
           >
-            {tab === "rate" && <RateConfirmation load={load} rate={rate} />}
+            {tab === "rate" && <RateConfirmation load={load} />}
             {tab === "bol" && <BillOfLading load={load} />}
-            {tab === "pod" && <ProofOfDelivery load={load} receipt={receipt} rate={rate} />}
+            {tab === "pod" && <ProofOfDelivery load={load} receipt={receipt} />}
             <footer className="mt-8 border-t border-neutral-200 pt-2 text-[10.5px] text-neutral-500">
               Generated {fmtDateTime(new Date().toISOString())} from Neto records · Network: {snapshot.network}
             </footer>
