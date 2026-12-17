@@ -200,7 +200,33 @@ export class LiveCkbPodCellMinter implements PodCellMinter {
     this.privKey = privKey;
   }
 
-  async mintPodReceiptCell(
+  /**
+   * Receipts are paid for by one minter key. A second tx built while the first is still pending
+   * would pick the same input cells and be rejected (RBF), so mints run one at a time and each
+   * waits for the previous receipt to confirm before choosing inputs.
+   */
+  private mintQueue: Promise<unknown> = Promise.resolve();
+  private lastMintTx: string | null = null;
+
+  mintPodReceiptCell(
+    input: Omit<PodCellPayload, "proto" | "podHash">,
+    opts?: { carrierAddress?: string | null }
+  ): Promise<MintPodCellResult> {
+    const run = this.mintQueue.then(async () => {
+      if (this.lastMintTx) {
+        const prev = this.lastMintTx;
+        const client = new ccc.ClientPublicTestnet();
+        await client.waitTransaction(prev, 0, 90_000).catch(() => null);
+      }
+      const result = await this.mintOnce(input, opts);
+      this.lastMintTx = result.txHash;
+      return result;
+    });
+    this.mintQueue = run.catch(() => null);
+    return run;
+  }
+
+  private async mintOnce(
     input: Omit<PodCellPayload, "proto" | "podHash">,
     opts?: { carrierAddress?: string | null }
   ): Promise<MintPodCellResult> {
