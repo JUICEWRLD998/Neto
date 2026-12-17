@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Check, CheckCircle2, Copy, KeyRound, ShieldAlert, ShieldCheck, Terminal } from "lucide-react";
+import { Check, CheckCircle2, Copy, ExternalLink, KeyRound, ShieldAlert, ShieldCheck, Terminal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
 import { preimageFromHash, sha256Hex } from "@/lib/dock-key";
-import { formatAmount, shortHash } from "@/lib/utils";
+import { explorerTxUrl, formatAmount, shortAddress, shortHash } from "@/lib/utils";
 import type { SystemSnapshot } from "@/types";
 
 interface ClaimPageProps {
@@ -60,6 +60,8 @@ export function ClaimPage({ snapshot, onSnapshot }: ClaimPageProps) {
       ? `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash ${paymentHash} --preimage ${preimage} --api ${apiBase} --load ${load.id}`
       : "";
   const settled = load.status === "SETTLED";
+  const walletFunded = load.fundingMode === "wallet";
+  const payoutAmount = formatAmount(load.carrierNetCkb + load.detentionTotalCkb, "CKB");
   const claimable =
     keyCheck === "match" &&
     (load.status === "AT_DOCK" || load.status === "DETENTION" || load.status === "LOCKED");
@@ -162,11 +164,38 @@ export function ClaimPage({ snapshot, onSnapshot }: ClaimPageProps) {
             </Button>
           )}
 
+          {settled && walletFunded && load.funding && (
+            <p className="text-[13px] text-[var(--text-secondary)]" role="status">
+              {load.funding.payoutTx ? (
+                <>
+                  Neto sent {payoutAmount} on chain to {shortAddress(load.carrierAddress)}:{" "}
+                  <a
+                    href={load.funding.payoutExplorerUrl ?? explorerTxUrl(load.funding.payoutTx)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-[var(--accent-text)] hover:underline"
+                  >
+                    <code>{shortHash(load.funding.payoutTx, 8, 6)}</code>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </>
+              ) : load.funding.status === "payout_failed" ? (
+                "The on-chain payout did not go through yet. The dispatcher can retry it from the load console."
+              ) : load.funding.status === "paid_out" ? (
+                "Carrier settled on its own node, no on-chain payout needed"
+              ) : (
+                "Neto is sending the on-chain payout to the carrier's address."
+              )}
+            </p>
+          )}
+
           {!settled && (
             <p className="text-[12px] leading-relaxed text-[var(--text-muted)]">
               Get paid settles on Neto's hosted carrier node, which acts for the carrier with one tap
-              and is custodial for that step. A carrier that runs its own fnn node can settle without
-              Neto.
+              and is custodial for that step.
+              {walletFunded && ` Neto then sends ${payoutAmount} on chain to ${shortAddress(load.carrierAddress)}.`} A
+              carrier that runs its own fnn node can settle without Neto
+              {walletFunded && ", and then no on-chain payout is needed"}.
             </p>
           )}
         </CardContent>

@@ -128,7 +128,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .badge{display:inline-block;padding:2px 8px;border-radius:4px;background:#dcfae5;color:#04250e;font-size:11px;font-weight:600}
 </style></head><body>
 <h1>FMCSA 49 CFR § 371.3 Broker Transaction &amp; POD Certificate</h1>
-<div class="sub">Neto Non-Custodial Fiber Settlement · Load #${r.loadId} · ${r.corridor} · settled in ${r.asset}${r.asset === "nUSD" ? " (test stablecoin on Pudge)" : ""}</div>
+<div class="sub">Neto Fiber Settlement · Load #${r.loadId} · ${r.corridor} · settled in ${r.asset}${r.asset === "nUSD" ? " (test stablecoin on Pudge)" : ""}</div>
 <span class="badge">SHA256(R) == H VERIFIED ON CKB PUDGE TESTNET</span>
 <table>
   <tr><th>Disclosure Field</th><th>Settled Amount</th></tr>

@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { getAdminKey, netoApi, setAdminKey } from "@/lib/api";
+import { CUSTODY_SENTENCE } from "@/lib/utils";
 import type { WebhookRecord } from "@/types";
 
 /* ---------- syntax-styled code block ---------- */
@@ -111,32 +112,98 @@ const ENDPOINTS: Endpoint[] = [
     method: "POST",
     path: "/api/loads",
     summary:
-      "Create a load. It starts as a draft that waits for the dock to register its release hash. The response carries the load's two access tokens (owner and dock) once; the server keeps only their hashes. With dispatchImmediately, you must also send paymentHash: H = SHA256(R) generated on the dock's device. The server never sees R.",
+      "Create a load. It starts as a draft that waits for a verified deposit and for the dock to register its release hash. CKB loads are wallet-funded by default: carrierAddress (a ckt1 testnet address) is required, carrierNetCkb must be at least 100, and the response carries fundingRequiredCkb, the amount the shipper sends. nUSD loads are funded from Neto's test pool. The response carries the load's two access tokens (owner and dock) once; the server keeps only their hashes. dispatchImmediately with paymentHash (H = SHA256(R) generated on the dock's device) is for pool-funded loads: a wallet-funded load has no deposit yet, so create it as a draft. The server never sees R.",
     body: `{
   "shipperName": "<shipper legal name>",
   "brokerName": "<your brokerage>",
   "carrierName": "<carrier legal name>",
   "carrierDot": "1234567",    // payee USDOT, checked at the door
+  "carrierAddress": "ckt1q…", // required for wallet-funded loads: Neto pays the carrier here on chain
   "origin": "Dallas, TX",
   "destination": "Memphis, TN",
   "equipment": "53' Dry Van",
   "dockName": "<receiving dock>",
   "asset": "CKB",             // optional: "CKB" (default) or "nUSD" (test stablecoin)
-  "carrierNetCkb": 60,        // in the asset: CKB 1 to 300, nUSD 1 to 5000 (2 decimals)
+  "fundingMode": "wallet",    // optional: "wallet" (default for CKB) or "pool" (nUSD, or test servers)
+  "carrierNetCkb": 120,       // in the asset: CKB 100 to 300 when wallet-funded, nUSD 1 to 5000 (2 decimals)
   "brokerFeeBps": 750,        // 100 to 2000
   "detentionFreeHours": 2,
-  "detentionRateCkbPerHour": 30, // per hour, in the asset (up to 600)
-  "dispatchImmediately": true,
-  "paymentHash": "0x9f2c…e1"  // SHA256(R)
+  "detentionRateCkbPerHour": 30  // per hour, in the asset (up to 600)
 }`,
     curl: `curl -X POST $NETO/api/loads \\
   -H "Content-Type: application/json" \\
   -d @load.json`,
     response: `{
-  "load": { "id": "1042", "status": "DRAFT", "dockHash": null },
-  "state": { "…": "full system snapshot" },
+  "load": {
+    "id": "1042",
+    "status": "DRAFT",
+    "dockHash": null,
+    "fundingMode": "wallet",
+    "fundingRequiredCkb": 130,
+    "funding": null
+  },
+  "state": { "…": "full system snapshot", "deposit": { "address": "ckt1q…", "minCkb": 100, "network": "pudge-testnet" } },
   "tokens": { "owner": "9a41…", "dock": "c07e…" }
 }`,
+  },
+  {
+    id: "funding",
+    method: "POST",
+    path: "/api/loads/:id/funding",
+    auth: "Owner token",
+    summary:
+      "Tell Neto which transaction paid the deposit. The shipper sends fundingRequiredCkb to the deposit address (in GET /api/health and the state snapshot) from any CKB testnet wallet, then posts the transaction hash here. Neto reads the transaction from the chain and checks the amount. A 202 with status pending means the transaction is not confirmed yet: post the same hash again after a few seconds. Errors: DEPOSIT_TOO_SMALL, DEPOSIT_NOT_FOUND, FUNDER_UNKNOWN (400), DEPOSIT_ALREADY_USED (409). Neto's nodes hold this deposit until the dock releases it or the load is rejected. Nobody else can move it, and a rejected load is refunded on chain to the address that paid.",
+    body: `{ "txHash": "0x…64 hex chars" }`,
+    curl: `curl -X POST $NETO/api/loads/1042/funding \\
+  -H "Content-Type: application/json" \\
+  -H "X-Neto-Token: $OWNER_TOKEN" \\
+  -d '{"txHash":"0x…"}'`,
+    response: `{
+  "load": {
+    "id": "1042",
+    "funding": {
+      "status": "verified",
+      "txHash": "0x7d3a…",
+      "funderAddress": "ckt1q…",
+      "amountCkb": 130,
+      "explorerTxUrl": "https://pudge.explorer.nervos.org/transaction/0x7d3a…"
+    }
+  },
+  "state": { "…": "snapshot" }
+}`,
+  },
+  {
+    id: "cancel",
+    method: "POST",
+    path: "/api/loads/:id/cancel",
+    auth: "Owner token",
+    summary:
+      "Cancel a draft. If the load was funded, Neto refunds the deposit on chain to the address that paid, minus a small network fee. Only works while the load is a draft.",
+    curl: `curl -X POST $NETO/api/loads/1042/cancel \\
+  -H "X-Neto-Token: $OWNER_TOKEN"`,
+    response: `{ "load": { "id": "1042", "status": "CANCELLED", "funding": { "status": "refunded", "refundTx": "0x…" } }, "state": { "…": "snapshot" } }`,
+  },
+  {
+    id: "payout-retry",
+    method: "POST",
+    path: "/api/loads/:id/payout-retry",
+    auth: "Owner token",
+    summary:
+      "A wallet-funded load pays the carrier on chain after the Fiber payment settles. If that transfer failed (funding.status is payout_failed), this tries it again. The Fiber settlement itself is never undone by a failed payout.",
+    curl: `curl -X POST $NETO/api/loads/1042/payout-retry \\
+  -H "X-Neto-Token: $OWNER_TOKEN"`,
+    response: `{ "load": { "id": "1042", "funding": { "status": "paid_out", "payoutTx": "0x…" } }, "state": { "…": "snapshot" } }`,
+  },
+  {
+    id: "refund-retry",
+    method: "POST",
+    path: "/api/loads/:id/refund-retry",
+    auth: "Owner token",
+    summary:
+      "If the on-chain refund to the shipper failed after a reject or cancel (funding.status is refund_failed), this tries it again.",
+    curl: `curl -X POST $NETO/api/loads/1042/refund-retry \\
+  -H "X-Neto-Token: $OWNER_TOKEN"`,
+    response: `{ "load": { "id": "1042", "funding": { "status": "refunded", "refundTx": "0x…" } }, "state": { "…": "snapshot" } }`,
   },
   {
     id: "dock-hash",
@@ -158,7 +225,7 @@ const ENDPOINTS: Endpoint[] = [
     path: "/api/loads/:id/dispatch",
     auth: "Owner token",
     summary:
-      "Lock the shipper payment in escrow across the broker hop, using the hash the dock registered. A dispatching system that gets H from the dock elsewhere can send it as paymentHash instead. Returns 409 DOCK_HASH_MISSING when no hash is known, and 409 with shortfall details if channel liquidity is too low.",
+      "Lock the shipper payment in escrow across the broker hop, using the hash the dock registered. A dispatching system that gets H from the dock elsewhere can send it as paymentHash instead. A wallet-funded load needs a verified deposit first: otherwise 409 FUNDING_REQUIRED. Returns 409 DOCK_HASH_MISSING when no hash is known, and 409 with shortfall details if channel liquidity is too low.",
     body: `{ "paymentHash": "0x9f2c…e1" }  // optional if the dock already registered one`,
     curl: `curl -X POST $NETO/api/loads/1042/dispatch \\
   -H "Content-Type: application/json" \\
@@ -201,7 +268,7 @@ const ENDPOINTS: Endpoint[] = [
     method: "POST",
     path: "/api/loads/:id/reveal-pod",
     summary:
-      "The dock presents R. No token is needed: R itself is the capability. The server checks SHA256(R) equals H, then Neto's hosted carrier node settles for the carrier and writes the on-chain receipt.",
+      "The dock presents R. No token is needed: R itself is the capability. The server checks SHA256(R) equals H, then Neto's hosted carrier node settles for the carrier and writes the on-chain receipt. For a wallet-funded load, Neto then sends the carrier's pay plus detention on chain to the carrier's payout address. If that transfer fails, the settlement stands and the owner retries it with payout-retry.",
     body: `{
   "preimage": "0x…64 hex chars",
   "sealNumber": "SL-88213",
@@ -219,7 +286,7 @@ const ENDPOINTS: Endpoint[] = [
     method: "POST",
     path: "/api/loads/:id/settled-own-node",
     summary:
-      "For carriers running their own Fiber node: they settled on their node already, without Neto. Neto verifies R and records the receipt once the shipper payment shows Success. No token is needed.",
+      "For carriers running their own Fiber node: they settled on their node already, without Neto. Neto verifies R and records the receipt once the shipper payment shows Success. No on-chain payout is sent, because the carrier already holds the money on its own node. No token is needed.",
     body: `{ "preimage": "0x…64 hex chars" }`,
     curl: `curl -X POST $NETO/api/loads/1042/settled-own-node \\
   -H "Content-Type: application/json" \\
@@ -232,13 +299,22 @@ const ENDPOINTS: Endpoint[] = [
     path: "/api/loads/:id/reject-load",
     auth: "Dock token",
     summary:
-      "Reject a damaged load at the dock. Payment is cancelled and returns to the shipper; detention already earned stays paid.",
+      "Reject a damaged load at the dock. Payment is cancelled and returns to the shipper; detention already earned stays paid. For a wallet-funded load, Neto refunds the rest of the deposit on chain to the address that paid.",
     body: `{ "reason": "Pallets crushed", "inspectorName": "J. Alvarez" }`,
     curl: `curl -X POST $NETO/api/loads/1042/reject-load \\
   -H "Content-Type: application/json" \\
   -H "X-Neto-Token: $DOCK_TOKEN" \\
   -d '{"reason":"Pallets crushed","inspectorName":"J. Alvarez"}'`,
     response: `{ "load": { "id": "1042", "status": "CANCELLED" }, "state": { "…": "snapshot" } }`,
+  },
+  {
+    id: "health",
+    method: "GET",
+    path: "/api/health",
+    summary:
+      "Server status. deposit is Neto's deposit address for wallet-funded loads, or null when the server has none. The same object is in the state snapshot.",
+    curl: `curl $NETO/api/health`,
+    response: `{ "ok": true, "deposit": { "address": "ckt1q…", "minCkb": 100, "network": "pudge-testnet" } }`,
   },
   {
     id: "verify",
@@ -659,14 +735,21 @@ export function Integrations() {
                 <li>The dock generates a secret release key R on its own device.</li>
                 <li>The server only ever sees H = SHA256(R), and the payment locks to H.</li>
                 <li>
-                  Funds sit in Fiber channel HTLCs. The broker relays the payment and never holds it
-                  in transit, yet its fee is paid in the same payment.
+                  The shipper sends CKB to Neto's deposit address and Neto verifies it on chain.
+                  {" "}
+                  {CUSTODY_SENTENCE}
+                </li>
+                <li>
+                  Once locked, the escrow sits in Fiber channel HTLCs. The broker relays the payment
+                  and never holds it in transit, yet its fee is paid in the same payment.
                 </li>
                 <li>The carrier is paid only when the dock reveals R at delivery.</li>
                 <li>
-                  Custody: Neto's hosted carrier node settles for the carrier with one tap and is
-                  custodial for that step. A carrier that runs its own fnn node can settle without
-                  Neto and then call <code className="font-mono text-[12px]">settled-own-node</code>.
+                  Neto's hosted carrier node settles for the carrier with one tap and is custodial for
+                  that step. Neto then pays the carrier on chain to the address on the load. A carrier
+                  that runs its own fnn node can settle without Neto, call{" "}
+                  <code className="font-mono text-[12px]">settled-own-node</code>, and needs no
+                  on-chain payout.
                 </li>
                 <li>
                   The receipt on CKB stores R and H, so anyone can re-check SHA256(R) == H without
@@ -683,7 +766,7 @@ export function Integrations() {
             <CardContent className="space-y-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
               <p>
                 Creating a load returns two random tokens once: <code className="font-mono text-[12px]">owner</code>{" "}
-                (lock escrow) and <code className="font-mono text-[12px]">dock</code> (register the
+                (post the deposit, lock escrow, cancel a draft, retry a payout or refund) and <code className="font-mono text-[12px]">dock</code> (register the
                 release hash, confirm arrival, check the carrier, reject cargo). Send one as{" "}
                 <code className="font-mono text-[12px]">X-Neto-Token</code>. The server keeps only a
                 hash of each, so a lost token cannot be shown again.

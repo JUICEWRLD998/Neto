@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type {
   Asset,
   FmcsaRecord,
+  FundingMode,
   LoadRecord,
   LoadTokens,
   PassportData,
@@ -101,6 +102,18 @@ const CODE_MESSAGES: Record<string, string> = {
   ADMIN_DISABLED: "Webhooks are switched off on this server. The operator turns them on with an admin key.",
   ADMIN_REQUIRED: "Enter this server's admin key to manage webhooks.",
   RATE_LIMITED: "Too many loads were created from this network in the last hour. Try again later.",
+  FUNDING_REQUIRED: "Fund this load first. Escrow can only be locked after Neto has verified the deposit.",
+  DEPOSIT_TOO_SMALL:
+    "That transaction sent less than the amount this load needs. Send the full amount to the deposit address.",
+  DEPOSIT_NOT_FOUND:
+    "That transaction did not send CKB to Neto's deposit address. Check the hash and the address you paid.",
+  DEPOSIT_ALREADY_USED: "That transaction already funds another load. Send a new deposit for this one.",
+  FUNDER_UNKNOWN:
+    "Neto could not tell which address paid, so it could not refund this deposit if the load is rejected. Send from a standard wallet address.",
+  CARRIER_ADDRESS_REQUIRED:
+    "Add the carrier's payout address (starts with ckt1). Neto pays the carrier there on chain when the load settles.",
+  POOL_FUNDING_DISABLED:
+    "Pool funding is switched off on this server. Create the load with wallet funding.",
 };
 
 export class NetoApiError extends Error {
@@ -121,7 +134,11 @@ interface PostOptions {
   auth?: { loadId: string; role: TokenRole };
 }
 
-async function postJson<T>(url: string, body?: unknown, opts: PostOptions = {}): Promise<T> {
+async function postRaw(
+  url: string,
+  body?: unknown,
+  opts: PostOptions = {}
+): Promise<{ status: number; data: Record<string, unknown> }> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (opts.auth) {
     const token = getToken(opts.auth.loadId, opts.auth.role);
@@ -149,7 +166,11 @@ async function postJson<T>(url: string, body?: unknown, opts: PostOptions = {}):
         : `API request failed (${res.status}). Check that the Neto server is running.`);
     throw new NetoApiError(message, res.status, code);
   }
-  return data as T;
+  return { status: res.status, data };
+}
+
+async function postJson<T>(url: string, body?: unknown, opts: PostOptions = {}): Promise<T> {
+  return (await postRaw(url, body, opts)).data as T;
 }
 
 async function getJson<T>(url: string, admin = false): Promise<T> {
@@ -165,6 +186,11 @@ async function getJson<T>(url: string, admin = false): Promise<T> {
 }
 
 type LoadResponse = { load: LoadRecord; state: SystemSnapshot };
+
+/** The server answers 202 while the deposit transaction is still pending on chain. Ask again. */
+export type FundingResult = ({ pending: false } & LoadResponse) | { pending: true };
+
+const ownerAuth = (id: string) => ({ auth: { loadId: id, role: "owner" as const } });
 
 export const netoApi = {
   getFmcsa: (dot: string) => getJson<FmcsaRecord>(`/api/fmcsa/${encodeURIComponent(dot.trim())}`),
@@ -233,6 +259,18 @@ export const netoApi = {
     postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/settled-own-node`, {
       preimage,
     }),
+  /** Owner token. Hand Neto the hash of the deposit transaction so it can verify it on chain. */
+  submitFunding: async (id: string, txHash: string): Promise<FundingResult> => {
+    const { status, data } = await postRaw(`/api/loads/${id}/funding`, { txHash }, ownerAuth(id));
+    if (status === 202) return { pending: true };
+    return { pending: false, ...(data as LoadResponse) };
+  },
+  /** Owner token. Cancels a draft; a funded one is refunded on chain to the address that paid. */
+  cancelLoad: (id: string) => postJson<LoadResponse>(`/api/loads/${id}/cancel`, {}, ownerAuth(id)),
+  /** Owner token. Tries the on-chain payout to the carrier again after it failed. */
+  retryPayout: (id: string) => postJson<LoadResponse>(`/api/loads/${id}/payout-retry`, {}, ownerAuth(id)),
+  /** Owner token. Tries the on-chain refund to the shipper again after it failed. */
+  retryRefund: (id: string) => postJson<LoadResponse>(`/api/loads/${id}/refund-retry`, {}, ownerAuth(id)),
   rejectLoad: (id: string, rejection?: { reason?: string; inspectorName?: string }) =>
     postJson<LoadResponse>(`/api/loads/${id}/reject-load`, rejection, { auth: { loadId: id, role: "dock" } }),
   rebalanceChannels: () => postJson<{ state: SystemSnapshot }>("/api/channels/rebalance"),
@@ -253,7 +291,9 @@ export const netoApi = {
     brokerFeeBps: number;
     freeTimeSec?: number;
     detentionRateCkbPerTick?: number;
+    /** Where Neto pays the carrier on chain (ckt1...). Required for wallet-funded loads. */
     carrierAddress?: string;
+    fundingMode?: FundingMode;
     detentionFreeHours?: number;
     detentionRateCkbPerHour?: number;
   }) => {

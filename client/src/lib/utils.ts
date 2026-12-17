@@ -44,3 +44,24 @@ export function totalsLines(totals: AssetTotals): string[] {
     .map((a) => formatAmount(totals[a] ?? 0, a));
   return lines.length ? lines : [formatAmount(0, "CKB")];
 }
+
+export const EXPLORER_TX = "https://pudge.explorer.nervos.org/transaction/";
+export const FAUCET_URL = "https://faucet.nervos.org";
+
+export const explorerTxUrl = (hash: string): string => `${EXPLORER_TX}${hash}`;
+
+/** The one custody sentence, word for word from the wave 2 contract. Used wherever funding is explained. */
+export const CUSTODY_SENTENCE =
+  "Neto's nodes hold this deposit until the dock releases it or the load is rejected. Nobody else can move it, and a rejected load is refunded on chain to the address that paid.";
+
+/** Shape check only (testnet prefix and bech32 characters). The server checks the address itself. */
+export function looksLikeTestnetAddress(value: string): boolean {
+  return /^ckt1[02-9ac-hj-np-z]{40,200}$/.test(value.trim());
+}
+
+export const isTxHash = (value: string): boolean => /^0x[0-9a-fA-F]{64}$/.test(value.trim());
+
+/** Shortens an address for a line of text: ckt1qzda0c…x9k2m. */
+export function shortAddress(address: string | null | undefined): string {
+  return shortHash(address, 10, 6);
+}

@@ -7,7 +7,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
 import { Totals } from "@/components/Totals";
-import { addToTotals, assetName, cn, formatAmount, shortHash, type AssetTotals } from "@/lib/utils";
+import {
+  CUSTODY_SENTENCE,
+  addToTotals,
+  assetName,
+  cn,
+  formatAmount,
+  looksLikeTestnetAddress,
+  shortHash,
+  type AssetTotals,
+} from "@/lib/utils";
 import type { Asset, LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
 
 interface DispatchBoardProps {
@@ -18,6 +27,9 @@ interface DispatchBoardProps {
 const EASE_OUT: [number, number, number, number] = [0.2, 0, 0, 1];
 
 const BROKER_NAME_KEY = "neto.brokerName";
+
+/** A CKB cell needs at least 61 CKB, so a smaller deposit, payout or refund would fail on chain. */
+const MIN_WALLET_CARRIER_PAY = 100;
 
 type FilterTab = "all" | "active" | "settled" | "draft";
 
@@ -119,11 +131,27 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
   const previewBrokerFee = Number(((netNum * feeNum) / 100).toFixed(previewDigits));
   const previewTotalLock = Number((netNum + previewBrokerFee).toFixed(previewDigits));
   const nusdAvailable = (snapshot?.assets ?? ["CKB"]).includes("nUSD");
+  // CKB loads are funded from the shipper's wallet whenever the server has a deposit address.
+  const walletMode = asset === "CKB" && !!snapshot?.deposit;
+  const fundingMode = walletMode ? "wallet" : "pool";
+  const addressValue = carrierAddress.trim();
+  const addressInvalid = walletMode && addressValue !== "" && !looksLikeTestnetAddress(addressValue);
+  const sendAmount = Math.ceil(previewTotalLock) + 1;
 
   const handleCreateLoad = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setFormError(null);
+    if (walletMode && !looksLikeTestnetAddress(addressValue)) {
+      setFormError(
+        "Enter the carrier's CKB testnet address. It starts with ckt1 and is where Neto pays the carrier on chain."
+      );
+      return;
+    }
+    if (walletMode && netNum < MIN_WALLET_CARRIER_PAY) {
+      setFormError(`Carrier pay must be at least ${MIN_WALLET_CARRIER_PAY} CKB for a wallet-funded load.`);
+      return;
+    }
+    setSubmitting(true);
     try {
       localStorage.setItem(BROKER_NAME_KEY, brokerName.trim());
       const res = await netoApi.createLoad({
@@ -138,7 +166,8 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
         asset,
         carrierNetCkb: netNum,
         brokerFeeBps: Math.round(feeNum * 100),
-        ...(carrierAddress.trim() ? { carrierAddress: carrierAddress.trim() } : {}),
+        fundingMode,
+        ...(addressValue ? { carrierAddress: addressValue } : {}),
         detentionFreeHours: Number(detentionFreeHours) || 0,
         detentionRateCkbPerHour: Number(detentionRateCkbPerHour) || 0,
       });
@@ -537,7 +566,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                     </span>
                     <input
                       type="number"
-                      min={1}
+                      min={walletMode ? MIN_WALLET_CARRIER_PAY : 1}
                       max={asset === "nUSD" ? 5000 : 250}
                       step={asset === "nUSD" ? 0.01 : 1}
                       required
@@ -561,19 +590,46 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                   </label>
                 </div>
 
+                {walletMode && (
+                  <p className="-mt-1 text-[12px] text-[var(--text-muted)]">
+                    Carrier pay is at least {MIN_WALLET_CARRIER_PAY} CKB because a CKB cell needs at least 61 CKB to
+                    exist on chain.
+                  </p>
+                )}
+
                 <label className="block space-y-1">
                   <span className="text-[12px] text-[var(--text-secondary)]">
-                    Carrier wallet address (receipt is locked to it)
+                    {walletMode ? "Carrier payout address" : "Carrier wallet address (receipt is locked to it)"}
                   </span>
                   <input
+                    required={walletMode}
                     value={carrierAddress}
                     onChange={(e) => setCarrierAddress(e.target.value)}
-                    placeholder="ckt1… (optional)"
+                    placeholder={walletMode ? "ckt1…" : "ckt1… (optional)"}
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
-                    className={cn(inputClass, "font-mono")}
+                    aria-invalid={addressInvalid}
+                    aria-describedby="carrier-address-help"
+                    className={cn(
+                      inputClass,
+                      "font-mono",
+                      addressInvalid && "border-[var(--status-danger-border)] focus:border-[var(--status-danger)]"
+                    )}
                   />
+                  <span
+                    id="carrier-address-help"
+                    className={cn(
+                      "block text-[12px]",
+                      addressInvalid ? "text-[var(--status-danger-text)]" : "text-[var(--text-muted)]"
+                    )}
+                  >
+                    {addressInvalid
+                      ? "That is not a CKB testnet address. It should start with ckt1."
+                      : walletMode
+                      ? "Neto pays the carrier here, on chain, when the load settles. CKB testnet address, starts with ckt1."
+                      : "The on-chain receipt is locked to this address."}
+                  </span>
                 </label>
 
                 <fieldset className="space-y-1">
@@ -623,11 +679,21 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                       {formatAmount(previewTotalLock, asset)}
                     </span>
                   </div>
+                  {walletMode && previewTotalLock > 0 && (
+                    <div className="flex justify-between text-[var(--text-secondary)]">
+                      <span>You will send, about</span>
+                      <span className="text-[var(--text-primary)]">{formatAmount(sendAmount, "CKB")}</span>
+                    </div>
+                  )}
                 </div>
 
                 <p className="text-[12px] text-[var(--text-muted)]">
-                  The load starts as a draft. You send the dock an invite, the dock registers its own
-                  release key, then you lock escrow.
+                  {walletMode
+                    ? "The load starts as a draft. You connect a wallet and send the deposit from the load page, the dock registers its own release key, then you lock escrow. "
+                    : asset === "nUSD"
+                    ? "nUSD is a test stablecoin funded from Neto's test pool. The load starts as a draft. The dock registers its own release key, then you lock escrow. "
+                    : "This server has no deposit address, so the load is funded from Neto's test pool. The load starts as a draft. The dock registers its own release key, then you lock escrow. "}
+                  {walletMode && CUSTODY_SENTENCE}
                 </p>
 
                 {formError && (

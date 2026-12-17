@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  Loader2,
   Lock,
   ShieldCheck,
   ShieldAlert,
@@ -18,12 +19,16 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { QRCodeSVG } from "qrcode.react";
 import { ChannelStrip } from "@/components/ChannelStrip";
+import { MoneyTrail } from "@/components/MoneyTrail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { dockInviteUrl, getToken, netoApi } from "@/lib/api";
-import { cn, formatAmount, shortHash } from "@/lib/utils";
+import { CUSTODY_SENTENCE, cn, explorerTxUrl, formatAmount, shortHash } from "@/lib/utils";
 import type { LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
+
+// The wallet connector is large. It only downloads when a wallet-funded draft is open.
+const FundPanel = lazy(() => import("@/components/FundPanel"));
 
 interface LiveConsoleProps {
   snapshot: SystemSnapshot | null;
@@ -79,6 +84,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
   const [actionError, setActionError] = useState<string | null>(null);
   const [ownNodeOpen, setOwnNodeOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
   const reduceMotion = useReducedMotion();
 
@@ -154,6 +160,11 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
   const clockLabel =
     snapshot.demoClockLabel || "Testnet clock: 2 h of free time = 5 s, one detention tick = one minute";
   const dockReady = !!load.dockHash;
+  const walletFunded = load.fundingMode === "wallet";
+  const fundingVerified = load.funding?.status === "verified";
+  const fundingOk = !walletFunded || fundingVerified;
+  const canLock = isOwner && dockReady && fundingOk;
+  const draftHeading = !fundingOk ? "Fund this load" : !dockReady ? "Waiting for the dock" : "Ready to lock escrow";
   const hashH = load.paymentHash ?? load.dockHash;
 
   const passportDot = /DOT-?(\d{5,8})/i.exec(load.carrierName ?? "")?.[1] ?? null;
@@ -269,7 +280,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
             <CardHeader className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
                 {load.status === "DRAFT"
-                  ? "Waiting for the dock"
+                  ? draftHeading
                   : load.status === "LOCKED"
                   ? "In escrow, truck on the way"
                   : load.status === "AT_DOCK" || load.status === "DETENTION"
@@ -285,88 +296,182 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
 
             <CardContent className="space-y-5">
               {load.status === "DRAFT" && (
-                <div className="space-y-4">
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="max-w-[48ch] text-[14px] text-[var(--text-secondary)]">
-                      Lock{" "}
-                      <strong className="text-[var(--text-primary)]">
-                        {formatAmount(load.shipperTotalCkb, load.asset)}
-                      </strong>{" "}
-                      across Shipper → Broker ({(load.brokerFeeBps / 100).toFixed(1)}%) → Carrier. The
-                      dock makes the release key on its own phone and sends Neto only the hash, so
-                      you can lock escrow once the dock has registered it.
-                    </p>
-                    <Button
-                      size="lg"
-                      disabled={busyAction !== null || !isOwner || !dockReady}
-                      onClick={() => runAction("dispatch", () => netoApi.dispatchLoad(load.id))}
-                    >
-                      <Lock className="h-4 w-4" />
-                      {busyAction === "dispatch" ? "Locking escrow…" : "Lock escrow"}
-                    </Button>
-                  </div>
-
-                  <div
-                    className={cn(
-                      "flex items-start gap-2 text-[13px]",
-                      dockReady ? "text-[var(--status-success-text)]" : "text-[var(--text-secondary)]"
-                    )}
-                  >
-                    {dockReady ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                    ) : (
-                      <Clock className="mt-0.5 h-4 w-4 shrink-0" />
-                    )}
-                    <span>
-                      {dockReady
-                        ? `The dock registered its release key (H ${shortHash(load.dockHash, 8, 6)}). You can lock escrow.`
-                        : "The dock has not registered its release key yet. This page updates by itself when it does."}
-                    </span>
-                  </div>
-
-                  {!isOwner && (
+                <div className="space-y-5">
+                  {walletFunded ? (
+                    <section aria-labelledby="fund-title" className="space-y-3">
+                      <h3 id="fund-title" className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        1. Fund the load
+                      </h3>
+                      {load.funding ? (
+                        <div className="space-y-1.5 rounded-[8px] border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-3 text-[13px] text-[var(--status-success-text)]">
+                          <div className="flex items-center gap-2 font-medium">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" />
+                            Deposit verified: {formatAmount(load.funding.amountCkb, "CKB")}
+                          </div>
+                          <a
+                            href={load.funding.explorerTxUrl || explorerTxUrl(load.funding.txHash)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 font-mono text-[12px] hover:underline"
+                          >
+                            <code>{shortHash(load.funding.txHash, 10, 8)}</code>
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                          <p className="text-[12px] text-[var(--text-secondary)]">{CUSTODY_SENTENCE}</p>
+                        </div>
+                      ) : (
+                        <Suspense
+                          fallback={
+                            <div className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)]" role="status">
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                              Loading wallet options…
+                            </div>
+                          }
+                        >
+                          <FundPanel load={load} deposit={snapshot.deposit} isOwner={isOwner} onSnapshot={onSnapshot} />
+                        </Suspense>
+                      )}
+                    </section>
+                  ) : (
                     <p className="text-[13px] text-[var(--text-secondary)]">
-                      Read only: this browser did not create the load, so it cannot lock escrow.
+                      {load.asset === "nUSD"
+                        ? "nUSD is a test stablecoin funded from Neto's test pool."
+                        : "This load is funded from Neto's test pool, so no deposit is needed."}
                     </p>
                   )}
 
-                  {inviteUrl ? (
-                    <div className="flex flex-col gap-4 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4 sm:flex-row sm:items-center">
-                      <div className="shrink-0 self-start rounded-[6px] bg-white p-2.5">
-                        <QRCodeSVG
-                          value={inviteUrl}
-                          size={148}
-                          level="M"
-                          marginSize={2}
-                          title={`Dock invite for load ${load.id}`}
-                        />
+                  <section aria-labelledby="dock-title" className="space-y-3">
+                    <h3 id="dock-title" className="text-[13px] font-semibold text-[var(--text-primary)]">
+                      {walletFunded ? "2. The dock's release key" : "1. The dock's release key"}
+                    </h3>
+                    <div
+                      className={cn(
+                        "flex items-start gap-2 text-[13px]",
+                        dockReady ? "text-[var(--status-success-text)]" : "text-[var(--text-secondary)]"
+                      )}
+                    >
+                      {dockReady ? (
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                      ) : (
+                        <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+                      )}
+                      <span>
+                        {dockReady
+                          ? `The dock registered its release key (H ${shortHash(load.dockHash, 8, 6)}).`
+                          : "The dock has not registered its release key yet. This page updates by itself when it does."}
+                      </span>
+                    </div>
+
+                    {inviteUrl ? (
+                      <div className="flex flex-col gap-4 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4 sm:flex-row sm:items-center">
+                        <div className="shrink-0 self-start rounded-[6px] bg-white p-2.5">
+                          <QRCodeSVG
+                            value={inviteUrl}
+                            size={148}
+                            level="M"
+                            marginSize={2}
+                            title={`Dock invite for load ${load.id}`}
+                          />
+                        </div>
+                        <div className="min-w-0 space-y-2.5 text-[13px] text-[var(--text-secondary)]">
+                          <div className="font-medium text-[var(--text-primary)]">Dock invite</div>
+                          <p>
+                            Open this on the receiving dock's phone. It creates the release key there
+                            and registers only its hash. The access token sits after the # in the
+                            link, which browsers do not send to servers.
+                          </p>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => copyValue("dock-invite", inviteUrl)}
+                          >
+                            {copiedId === "dock-invite" ? (
+                              <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                            {copiedId === "dock-invite" ? "Copied" : "Copy dock link"}
+                          </Button>
+                        </div>
                       </div>
-                      <div className="min-w-0 space-y-2.5 text-[13px] text-[var(--text-secondary)]">
-                        <div className="font-medium text-[var(--text-primary)]">Dock invite</div>
-                        <p>
-                          Open this on the receiving dock's phone. It creates the release key there
-                          and registers only its hash. The access token sits after the # in the
-                          link, which browsers do not send to servers.
-                        </p>
+                    ) : (
+                      <p className="text-[13px] text-[var(--text-secondary)]">
+                        The dock invite is only kept in the browser that created this load. Open the
+                        load there to share it.
+                      </p>
+                    )}
+                  </section>
+
+                  <section aria-labelledby="lock-title" className="space-y-3">
+                    <h3 id="lock-title" className="text-[13px] font-semibold text-[var(--text-primary)]">
+                      {walletFunded ? "3. Lock escrow" : "2. Lock escrow"}
+                    </h3>
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="max-w-[48ch] text-[14px] text-[var(--text-secondary)]">
+                        Lock{" "}
+                        <strong className="text-[var(--text-primary)]">
+                          {formatAmount(load.shipperTotalCkb, load.asset)}
+                        </strong>{" "}
+                        across Shipper → Broker ({(load.brokerFeeBps / 100).toFixed(1)}%) → Carrier.{" "}
+                        {canLock
+                          ? "Everything is in place."
+                          : !isOwner
+                          ? "Only the browser that created the load can lock it."
+                          : !fundingOk && !dockReady
+                          ? "This needs the verified deposit and the dock's key."
+                          : !fundingOk
+                          ? "This needs the verified deposit."
+                          : "This needs the dock's key."}
+                      </p>
+                      <Button
+                        size="lg"
+                        disabled={busyAction !== null || !canLock}
+                        onClick={() => runAction("dispatch", () => netoApi.dispatchLoad(load.id))}
+                      >
+                        <Lock className="h-4 w-4" />
+                        {busyAction === "dispatch" ? "Locking escrow…" : "Lock escrow"}
+                      </Button>
+                    </div>
+                  </section>
+
+                  {isOwner && (
+                    <div className="border-t border-[var(--border-subtle)] pt-4">
+                      {confirmCancel ? (
+                        <div className="flex flex-col gap-3 text-[13px] text-[var(--text-secondary)] sm:flex-row sm:items-center sm:justify-between">
+                          <span className="max-w-[56ch]">
+                            {load.funding
+                              ? "Cancel this draft? Neto refunds the deposit on chain to the address that paid, minus a small network fee."
+                              : "Cancel this draft? Nothing has been paid, so nothing needs refunding."}
+                          </span>
+                          <div className="flex shrink-0 gap-2">
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              disabled={busyAction !== null}
+                              onClick={() => {
+                                void runAction("cancel", () => netoApi.cancelLoad(load.id)).then(() =>
+                                  setConfirmCancel(false)
+                                );
+                              }}
+                            >
+                              {busyAction === "cancel" ? "Cancelling…" : "Cancel draft"}
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => setConfirmCancel(false)}>
+                              Keep it
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
                         <Button
                           size="sm"
-                          variant="secondary"
-                          onClick={() => copyValue("dock-invite", inviteUrl)}
+                          variant="dangerOutline"
+                          disabled={busyAction !== null}
+                          onClick={() => setConfirmCancel(true)}
                         >
-                          {copiedId === "dock-invite" ? (
-                            <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
-                          )}
-                          {copiedId === "dock-invite" ? "Copied" : "Copy dock link"}
+                          Cancel draft
                         </Button>
-                      </div>
+                      )}
                     </div>
-                  ) : (
-                    <p className="text-[13px] text-[var(--text-secondary)]">
-                      The dock invite is only kept in the browser that created this load. Open the
-                      load there to share it.
-                    </p>
                   )}
                 </div>
               )}
@@ -441,6 +546,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                   <p className="text-[13px] text-[var(--text-secondary)]">
                     The dock releases payment from its own phone with a key this browser never
                     holds, or rejects the cargo to send the escrow back.
+                    {walletFunded && " A rejected load is refunded on chain to the address that paid."}
                   </p>
 
                   {inviteUrl && (
@@ -510,13 +616,28 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
 
               {load.status === "CANCELLED" && (
                 <div className="text-[14px] text-[var(--text-secondary)]">
-                  Cargo rejected at dock. Shipper escrow ({formatAmount(load.shipperTotalCkb, load.asset)})
-                  unlocked in{" "}
-                  <strong className="text-[var(--text-primary)]">{load.cancelElapsedMs}ms</strong>.
+                  {load.cancelElapsedMs != null ? (
+                    <>
+                      Cargo rejected at dock. Shipper escrow ({formatAmount(load.shipperTotalCkb, load.asset)})
+                      unlocked in{" "}
+                      <strong className="text-[var(--text-primary)]">{load.cancelElapsedMs}ms</strong>.
+                    </>
+                  ) : (
+                    "Draft cancelled before escrow was locked."
+                  )}
+                  {walletFunded && load.funding && " The deposit goes back on chain to the address that paid, see the money trail."}
                 </div>
               )}
             </CardContent>
           </Card>
+
+          <MoneyTrail
+            load={load}
+            isOwner={isOwner}
+            busy={busyAction !== null}
+            onRetryPayout={() => runAction("payout-retry", () => netoApi.retryPayout(load.id))}
+            onRetryRefund={() => runAction("refund-retry", () => netoApi.retryRefund(load.id))}
+          />
 
           <Card>
             <CardHeader>

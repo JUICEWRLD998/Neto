@@ -12,6 +12,31 @@ export type LoadStatus =
   | "SETTLED"
   | "CANCELLED";
 
+export type FundingMode = "wallet" | "pool";
+
+export type FundingStatus = "verified" | "paid_out" | "refunded" | "payout_failed" | "refund_failed";
+
+export interface FundingRecord {
+  status: FundingStatus;
+  txHash: string;
+  funderAddress: string;
+  amountCkb: number;
+  payoutTx: string | null;
+  refundTx: string | null;
+  explorerTxUrl: string;
+  payoutExplorerUrl: string | null;
+  refundExplorerUrl: string | null;
+  /** Why the last payout or refund attempt failed, when the server says. */
+  error?: string | null;
+}
+
+/** Where a shipper sends the deposit. Null on a server without a shipper wallet file. */
+export interface DepositInfo {
+  address: string;
+  minCkb: number;
+  network: "pudge-testnet";
+}
+
 export type PartyRole = "shipper" | "broker" | "carrier" | "dock" | "system";
 
 export interface DetentionTick {
@@ -92,6 +117,12 @@ export interface LoadRecord {
   } | null;
   carrierAddress?: string | null;
   settledVia?: "hosted-node" | "own-node" | null;
+  /** "wallet": the shipper sends CKB to Neto's deposit address. "pool": Neto's test pool pays (nUSD, old loads). */
+  fundingMode: FundingMode;
+  /** What a wallet load needs: the escrow total rounded up, plus 1 CKB network buffer. */
+  fundingRequiredCkb: number;
+  /** Null until a deposit is verified. */
+  funding: FundingRecord | null;
   createdAt: string;
   updatedAt: string;
   ticks: DetentionTick[];
@@ -212,6 +243,8 @@ export interface SystemSnapshot {
   demoClockLabel: string;
   /** False on a public server: attack tests, resets and channel rebalancing are switched off. */
   demoTools: boolean;
+  /** Neto's deposit address for wallet-funded loads, or null when the server has none. */
+  deposit: DepositInfo | null;
   nodes: NodeSummary[];
   channels: ChannelSnapshot[];
   activeLoadId: string;

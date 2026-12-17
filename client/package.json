@@ -10,6 +10,7 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
+    "@ckb-ccc/connector-react": "^2.3.2",
     "@fontsource/wix-madefor-display": "^5.3.1",
     "@fontsource/wix-madefor-text": "^5.3.1",
     "class-variance-authority": "^0.7.1",
