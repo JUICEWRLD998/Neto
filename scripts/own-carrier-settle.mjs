@@ -2,13 +2,16 @@
 /**
  * Neto Non-Custodial Carrier Settle CLI
  *
- * Allows an independent carrier running their OWN fnn v0.10.1 node to verify
- * Consignee's POD preimage R locally (SHA256(R) == H) and settle the 3-hop
- * Hold Invoice directly on their own node — Neto holds ZERO carrier keys.
+ * For a carrier that runs its OWN fnn v0.10.1 node. The driver scans the dock's
+ * release QR, which carries the dock's key R. This script checks SHA256(R) == H
+ * locally and calls settle_invoice(H, R) on the carrier's node. Neto never holds
+ * the carrier's node keys and never held R before the dock released it.
  *
  * Usage:
  *   node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash 0x... --preimage 0x...
- *   node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --api http://127.0.0.1:4000 --load NT-4091
+ *   # also tell Neto, so it records the receipt once the shipper's payment shows Success:
+ *   node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash 0x... --preimage 0x... \
+ *     --api http://127.0.0.1:4000 --load NT-4091
  */
 import crypto from "node:crypto";
 
@@ -45,26 +48,13 @@ function sha256Hex(preimageHex) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const rpcUrl = args.rpc ?? process.env.CARRIER_FNN_RPC ?? "http://127.0.0.1:8247";
-  let paymentHash = args.hash;
-  let preimage = args.preimage;
-
-  if ((!paymentHash || !preimage) && args.api && args.load) {
-    console.log(`[1/4] Requesting POD preimage R from Receiving Dock (${args.api}/api/loads/${args.load}/release-key-only)...`);
-    const res = await fetch(`${args.api}/api/loads/${args.load}/release-key-only`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error ?? `API error ${res.status}`);
-    paymentHash = data.handoff.paymentHash;
-    preimage = data.handoff.preimage;
-  }
+  const paymentHash = args.hash;
+  const preimage = args.preimage;
 
   if (!paymentHash || !preimage) {
     console.error("Usage:");
-    console.error("  node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash <0xH> --preimage <0xR>");
-    console.error("  node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --api http://127.0.0.1:4000 --load NT-4091");
+    console.error("  node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash <0xH> --preimage <0xR> [--api <url> --load <id>]");
+    console.error("The hash and key are on the dock's release QR (the driver's claim page shows both).");
     process.exit(1);
   }
 
@@ -120,6 +110,20 @@ async function main() {
   console.log(`  Invoice State: ${invAfter.status}`);
   console.log(`  Carrier Total Local Channel Balance: ${totalLocalCkb.toFixed(2)} CKB`);
   console.log(`===============================================================`);
+
+  if (args.api && args.load) {
+    const res = await fetch(`${args.api}/api/loads/${args.load}/settled-own-node`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preimage }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      console.error(`[WARN] Settled on Fiber, but Neto could not record it: ${data.error ?? res.status}`);
+    } else {
+      console.log(`[OK] Neto recorded the settlement. Receipt cell: ${data.load?.ckbReceiptTxHash ?? "pending"}`);
+    }
+  }
 }
 
 main().catch((err) => {

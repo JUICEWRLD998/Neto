@@ -2,7 +2,7 @@
   "name": "neto",
   "version": "0.1.0",
   "private": true,
-  "description": "Neto — 3-hop Fiber Network freight escrow that eliminates double-brokering and streams dock detention live on CKB.",
+  "description": "Neto — freight payment on Fiber that only the receiving dock can release: 3-hop hold invoice, live detention stream, CKB receipt.",
   "type": "module",
   "scripts": {
     "dev": "pnpm --parallel --filter @neto/server --filter @neto/client dev",
