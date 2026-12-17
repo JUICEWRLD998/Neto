@@ -42,6 +42,13 @@ export interface PodInspection {
   inspectedAt: string;
 }
 
+export interface CarrierCheck {
+  expectedDot: string;
+  presentedDot: string;
+  match: boolean;
+  checkedAt: string;
+}
+
 export interface LoadRecord {
   id: string;
   reference: string;
@@ -74,6 +81,10 @@ export interface LoadRecord {
   brokerAttackAttempts: number;
   lastAttackError: string | null;
   inspection?: PodInspection | null;
+  /** Last dock check of the carrier at the door against the load's payee carrier. */
+  carrierCheck?: CarrierCheck | null;
+  /** Who called settle_invoice: Neto's hosted carrier node, or the carrier's own node. */
+  settledVia?: "hosted-node" | "own-node" | null;
   createdAt: string;
   updatedAt: string;
   ticks: DetentionTick[];

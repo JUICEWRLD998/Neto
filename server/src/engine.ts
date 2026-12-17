@@ -78,7 +78,6 @@ export class NetoCoordinator {
   private db: NetoDatabase;
   private gateway: SettlementGateway;
   private minter: PodCellMinter;
-  private vault = new ConsigneeVault();
   private meter = new DetentionMeter();
   private loads = new Map<string, LoadRecord>();
   private channels: ChannelSnapshot[] = [];
@@ -150,22 +149,37 @@ export class NetoCoordinator {
       });
       this.loads.set(def.id, def);
       this.db.saveLoad(def);
-    } else {
-      // If process restarted while a load was in-flight, reset cleanly to DRAFT (vault keys are memory-only)
-      const nt = this.loads.get("NT-4091")!;
-      if (isInFlightStatus(nt.status)) {
-        const fresh = this.buildLoadRecord({
-          id: nt.id,
-          origin: nt.origin,
-          destination: nt.destination,
-          equipment: nt.equipment,
-          carrierNetCkb: nt.carrierNetCkb,
-          brokerFeeBps: nt.brokerFeeBps,
-        });
-        this.db.clearLoadChildren(nt.id);
-        this.loads.set(fresh.id, fresh);
-        this.db.saveLoad(fresh);
+    }
+
+    // After a restart, a live load stays in escrow: the hold TLC lives on the fnn nodes,
+    // the payment hash is in the DB, and the release key is on the dock's device, so the
+    // dock can still settle. The detention meter does not resume by itself.
+    // The sandbox gateway keeps holds in memory only, so sandbox loads go back to DRAFT.
+    for (const load of Array.from(this.loads.values())) {
+      if (!isInFlightStatus(load.status)) continue;
+      if (this.gateway.mode === "LIVE_FIBER_TESTNET" && load.paymentHash) {
+        if (load.status === "AT_DOCK" || load.status === "DETENTION") {
+          this.pushEvent(
+            load,
+            "system",
+            "info",
+            "Settlement API restarted",
+            "Escrow is intact on Fiber and the dock's release key is still valid. The detention meter is paused."
+          );
+        }
+        continue;
       }
+      const fresh = this.buildLoadRecord({
+        id: load.id,
+        origin: load.origin,
+        destination: load.destination,
+        equipment: load.equipment,
+        carrierNetCkb: load.carrierNetCkb,
+        brokerFeeBps: load.brokerFeeBps,
+      });
+      this.db.clearLoadChildren(load.id);
+      this.loads.set(fresh.id, fresh);
+      this.db.saveLoad(fresh);
     }
   }
 
@@ -222,6 +236,8 @@ export class NetoCoordinator {
       brokerAttackAttempts: 0,
       lastAttackError: null,
       inspection: null,
+      carrierCheck: null,
+      settledVia: null,
       createdAt: now,
       updatedAt: now,
       ticks: [],
@@ -291,10 +307,6 @@ export class NetoCoordinator {
     };
   }
 
-  hasConsigneeSecret(loadId: string): boolean {
-    return this.vault.hasSecret(loadId);
-  }
-
   createLoad(input: {
     reference?: string;
     origin: string;
@@ -324,11 +336,27 @@ export class NetoCoordinator {
     return load;
   }
 
-  async dispatchAndLock(loadId: string): Promise<LoadRecord> {
+  /**
+   * Lock the 3-hop hold payment to the dock's payment hash H.
+   * The dock made R on its own device and sends only H = SHA256(R). Neto never sees R here.
+   */
+  async dispatchAndLock(loadId: string, dockPaymentHash: unknown): Promise<LoadRecord> {
     const load = this.getLoadOrThrow(loadId);
     assertCanTransition(load.status, "LOCKED", "dispatchAndLock");
-
-    const { paymentHash } = this.vault.createSecret(load.id);
+    if (!ConsigneeVault.isHex32(dockPaymentHash)) {
+      throw new Error(
+        "Dispatch needs the receiving dock's payment hash H (0x + 64 hex). The dock creates its release key on its own device and shares only H."
+      );
+    }
+    const paymentHash = dockPaymentHash.toLowerCase();
+    const reused = Array.from(this.loads.values()).some(
+      (l) => l.id !== load.id && l.paymentHash === paymentHash && isInFlightStatus(l.status)
+    );
+    if (reused) {
+      throw new Error(
+        "This payment hash is already locked for another load. The dock must create a fresh key for each load."
+      );
+    }
 
     const beforeChannels = await this.gateway.refreshChannels();
     const beforeShipperTlc = beforeChannels[0]?.offeredTlcCkb ?? 0;
@@ -374,8 +402,8 @@ export class NetoCoordinator {
       load,
       "dock",
       "info",
-      "Consignee sealed POD secret R & published H = SHA256(R)",
-      `Receiving dock holds R strictly off-channel. Payment hash H=${paymentHash.slice(0, 14)}...`
+      "Receiving dock created the release key on its own device",
+      `Neto received only H = SHA256(R) = ${paymentHash.slice(0, 14)}…. Nobody can claim this payment until the dock releases R at delivery.`
     );
     this.pushEvent(
       load,
@@ -417,8 +445,8 @@ export class NetoCoordinator {
       load,
       "broker",
       "attack_blocked",
-      "Double-brokering theft attempt BLOCKED by Fiber",
-      `Rogue broker attempted settle_invoice without Consignee secret R. Rejected by fnn (${res.brokerRpcError}). Carrier Hold Invoice remains Received (0% broker custody).`,
+      "Broker node tried to claim the payment without the dock's key: rejected",
+      `The broker's fnn node called settle_invoice with a forged key. Fiber rejected it (${res.brokerRpcError}). The carrier's hold invoice is still Received, so the broker never holds the carrier's money.`,
       {
         forgedPreimage: res.forgedPreimage.slice(0, 18),
         invoiceStillReceived: res.invoiceStillReceived,
@@ -444,9 +472,9 @@ export class NetoCoordinator {
     load.freeTimeRemainingSec = load.freeTimeTotalSec;
     this.pushEvent(
       load,
-      "carrier",
+      "dock",
       "info",
-      `Carrier checked in at ${load.dockName}`,
+      `Dock confirmed the truck at the door (${load.dockName})`,
       `Free unloading window started (${load.freeTimeTotalSec}s demo = 2h real). Detention meter armed at ${load.detentionRateCkbPerTick} CKB/tick (0% broker skim).`
     );
     this.broadcast();
@@ -551,27 +579,100 @@ export class NetoCoordinator {
     return load;
   }
 
+  /**
+   * Dock checks the carrier at the door against the payee carrier on the load.
+   * A double-broker books the load under its own carrier identity and hands the
+   * freight to a different hauler, so the truck at the door does not match the payee.
+   * On a mismatch the dock keeps its release key and the payment stays locked.
+   */
+  checkCarrierAtDock(loadId: string, presentedDotInput: unknown): LoadRecord {
+    const load = this.getLoadOrThrow(loadId);
+    if (!isInFlightStatus(load.status)) {
+      throw new Error(`Load ${loadId} is not in escrow (status=${load.status})`);
+    }
+    const expectedDot = payeeDot(load.carrierName);
+    const presentedDot = normalizeDot(presentedDotInput);
+    if (!presentedDot) {
+      throw new Error("Enter the USDOT number shown on the truck or the driver's paperwork");
+    }
+    const match = expectedDot !== null && presentedDot === expectedDot;
+    load.carrierCheck = {
+      expectedDot: expectedDot ?? "unknown",
+      presentedDot,
+      match,
+      checkedAt: new Date().toISOString(),
+    };
+    if (!match) load.brokerAttackAttempts += 1;
+    this.pushEvent(
+      load,
+      "dock",
+      match ? "info" : "attack_blocked",
+      match
+        ? `Carrier verified at the door (${presentedDot})`
+        : `Carrier mismatch at the door: ${presentedDot}, payee is ${expectedDot ?? "unknown"}`,
+      match
+        ? "The truck at the door is the carrier this load pays. The dock can release its key."
+        : "Possible double-brokered load. The dock keeps its release key, so nobody can claim the payment. The shipper can cancel and pay the real hauler."
+    );
+    this.broadcast();
+    return load;
+  }
+
+  private assertReleasable(load: LoadRecord, preimage: unknown): string {
+    assertCanTransition(load.status, "SETTLED", "settle");
+    const preimageR = ConsigneeVault.assertRelease(load.id, load.paymentHash, preimage);
+    if (!load.carrierCheck) {
+      throw new Error(
+        `Check the carrier at the door before releasing the key (payee ${payeeDot(load.carrierName) ?? load.carrierName}).`
+      );
+    }
+    if (!load.carrierCheck.match) {
+      throw new Error(
+        `The last carrier check failed (${load.carrierCheck.presentedDot} at the door, payee ${load.carrierCheck.expectedDot}). Verify the right carrier before releasing the key.`
+      );
+    }
+    return preimageR;
+  }
+
+  /** Dock releases R and Neto's hosted carrier node calls settle_invoice(H, R). */
   async revealPodAndSettle(
     loadId: string,
-    inspectionInput?: {
-      sealNumber?: string;
-      reeferTempF?: string;
-      inspectorName?: string;
-      notes?: string;
-    }
+    preimage: unknown,
+    inspectionInput?: InspectionInput
   ): Promise<LoadRecord> {
     const load = this.getLoadOrThrow(loadId);
-    assertCanTransition(load.status, "SETTLED", "revealPodAndSettle");
-    if (!load.paymentHash) {
-      throw new Error(`Load ${loadId} has no locked payment_hash`);
-    }
-
-    // Halt detention meter immediately before settling
+    const preimageR = this.assertReleasable(load, preimage);
     this.meter.stop(load.id);
+    const settled = await this.gateway.settleHoldInvoice(load.paymentHash!, preimageR);
+    return this.finalizeSettlement(load, preimageR, settled, inspectionInput, "hosted-node");
+  }
 
-    const preimageR = this.vault.releaseSecret(load.id, load.paymentHash);
-    const settled = await this.gateway.settleHoldInvoice(load.paymentHash, preimageR);
+  /**
+   * The carrier already called settle_invoice(H, R) on its own fnn node.
+   * Neto checks R, waits for the shipper's payment to show Success, then records the receipt.
+   */
+  async confirmOwnNodeSettlement(
+    loadId: string,
+    preimage: unknown,
+    inspectionInput?: InspectionInput
+  ): Promise<LoadRecord> {
+    const load = this.getLoadOrThrow(loadId);
+    const preimageR = ConsigneeVault.assertRelease(load.id, load.paymentHash, preimage);
+    assertCanTransition(load.status, "SETTLED", "confirmOwnNodeSettlement");
+    this.meter.stop(load.id);
+    const settled = await this.gateway.awaitExternalSettlement(load.paymentHash!, preimageR);
+    return this.finalizeSettlement(load, preimageR, settled, inspectionInput, "own-node");
+  }
 
+  private async finalizeSettlement(
+    load: LoadRecord,
+    preimageR: string,
+    settled: { settleElapsedMs: number; channels: ChannelSnapshot[] },
+    inspectionInput: InspectionInput | undefined,
+    settledVia: "hosted-node" | "own-node"
+  ): Promise<LoadRecord> {
+    if (!load.paymentHash) throw new Error(`Load ${load.id} has no payment hash`);
+    load.settledVia = settledVia;
     this.channels = settled.channels;
     const settledAt = new Date().toISOString();
     const sealNumber = inspectionInput?.sealNumber?.trim() || `SL-${load.id.replace(/\D/g, "")}8`;
@@ -581,7 +682,8 @@ export class NetoCoordinator {
     const inspectorName = inspectionInput?.inspectorName?.trim() || "D. Okafor · Bay B-14";
 
     load.preimageRevealed = preimageR;
-    load.settleElapsedMs = settled.settleElapsedMs;
+    // For own-node settles Neto only observes the result, so it does not claim a settle time.
+    load.settleElapsedMs = settledVia === "own-node" ? null : settled.settleElapsedMs;
     load.status = "SETTLED";
     load.inspection = {
       sealNumber,
@@ -660,8 +762,12 @@ export class NetoCoordinator {
       load,
       "dock",
       "settled",
-      `POD Verified (Seal ${sealNumber} · ${reeferTempF}) → Cleared in ${settled.settleElapsedMs}ms`,
-      `Inspector ${inspectorName} released R. Carrier settled +${load.carrierNetCkb} CKB freight (+${load.detentionTotalCkb} CKB detention). Broker earned exact +${load.brokerFeeCkb} CKB (${(load.brokerFeeBps / 100).toFixed(1)}%).`
+      `POD Verified (Seal ${sealNumber} · ${reeferTempF}) → ${settledVia === "own-node" ? "settled on the carrier node" : `Cleared in ${settled.settleElapsedMs}ms`}`,
+      `Inspector ${inspectorName} released the key. ${
+        settledVia === "own-node"
+          ? "The carrier settled on its own fnn node."
+          : "Neto's hosted carrier node settled."
+      } Carrier +${load.carrierNetCkb} CKB freight (+${load.detentionTotalCkb} CKB detention). Broker earned exact +${load.brokerFeeCkb} CKB (${(load.brokerFeeBps / 100).toFixed(1)}%).`
     );
 
     this.pushEvent(
@@ -674,7 +780,6 @@ export class NetoCoordinator {
       `tx=${minted.txHash.slice(0, 18)}… · podHash=${minted.payload.podHash.slice(0, 14)}… · Independently verifiable via testnet.ckb.dev/rpc.`
     );
 
-    this.vault.clear(load.id);
     this.broadcast();
 
     // Background watcher updates receipt & SSE stream once Pudge block commits
@@ -699,45 +804,6 @@ export class NetoCoordinator {
     }
 
     return load;
-  }
-
-  /**
-   * Non-custodial own-node handoff: Consignee releases secret R without Neto
-   * touching Carrier's fnn node, so Carrier runs `scripts/own-carrier-settle.mjs`.
-   */
-  releasePodKeyForOwnNode(loadId: string): {
-    loadId: string;
-    paymentHash: string;
-    preimage: string;
-    carrierNetCkb: number;
-    cliCommand: string;
-  } {
-    const load = this.getLoadOrThrow(loadId);
-    if (!isInFlightStatus(load.status) || !load.paymentHash) {
-      throw new Error(`Load ${loadId} must be in-flight to release POD key R (status=${load.status})`);
-    }
-    this.meter.stop(load.id);
-    const preimageR = this.vault.releaseSecret(load.id, load.paymentHash);
-    load.preimageRevealed = preimageR;
-    load.updatedAt = new Date().toISOString();
-    this.db.saveLoad(load);
-
-    this.pushEvent(
-      load,
-      "dock",
-      "info",
-      "POD Secret R released for Non-Custodial Carrier Node",
-      `Consignee handed preimage R directly to Carrier for own-node settle_invoice(H, R). Neto holds zero carrier signing keys.`
-    );
-    this.broadcast();
-
-    return {
-      loadId: load.id,
-      paymentHash: load.paymentHash,
-      preimage: preimageR,
-      carrierNetCkb: load.carrierNetCkb,
-      cliCommand: `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash ${load.paymentHash} --preimage ${preimageR}`,
-    };
   }
 
   async rejectDamagedLoad(
@@ -779,7 +845,6 @@ export class NetoCoordinator {
       `Inspector ${inspectorName} rejected load. Hold Invoice cancelled on Carrier node; Shipper's ${load.shipperTotalCkb} CKB unlocked instantaneously.`
     );
 
-    this.vault.clear(load.id);
     this.broadcast();
     return load;
   }
@@ -797,7 +862,6 @@ export class NetoCoordinator {
       }
     }
 
-    this.vault.clear(loadId);
     this.db.clearLoadChildren(loadId);
 
     const fresh = this.buildLoadRecord({
@@ -825,4 +889,24 @@ export class NetoCoordinator {
   shutdown() {
     this.meter.stopAll();
   }
+}
+
+type InspectionInput = {
+  sealNumber?: string;
+  reeferTempF?: string;
+  inspectorName?: string;
+  notes?: string;
+};
+
+/** "DOT-3910421", "usdot 3910421" or "3910421" all become "DOT-3910421". */
+export function normalizeDot(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const digits = value.replace(/[^0-9]/g, "");
+  return digits.length >= 5 && digits.length <= 8 ? `DOT-${digits}` : null;
+}
+
+/** The payee carrier's USDOT number, read from the carrier name on the load. */
+export function payeeDot(carrierName: string): string | null {
+  const m = carrierName.match(/DOT[-\s#]*([0-9]{5,8})/i);
+  return m ? `DOT-${m[1]}` : null;
 }

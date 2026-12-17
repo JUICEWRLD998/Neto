@@ -38,7 +38,9 @@ async function main() {
 
   // 2. Dispatch & Lock real 3-hop Hold Invoice (100 CKB Carrier + 8 CKB Broker = 108 CKB Shipper)
   console.log("\n[2/6] Dispatching Load #NT-4091 via LiveFiberGateway (3-hop Hold Invoice)...");
-  const locked = await coordinator.dispatchAndLock("NT-4091");
+  // The receiving dock makes R on its own device and shares only H.
+  const dockKey = ConsigneeVault.generateDockKey();
+  const locked = await coordinator.dispatchAndLock("NT-4091", dockKey.paymentHash);
   const snapHeld = coordinator.getSnapshot();
   assert.equal(locked.status, "LOCKED");
   assert.equal(snapHeld.channels[0].offeredTlcCkb, 108);
@@ -75,7 +77,8 @@ async function main() {
 
   // 5. Reveal POD secret R -> atomic 3-party settlement
   console.log("\n[5/6] Receiving Dock reveals R -> Atomic 3-hop settle_invoice(H, R)...");
-  const settled = await coordinator.revealPodAndSettle("NT-4091");
+  coordinator.checkCarrierAtDock("NT-4091", "DOT-3910421");
+  const settled = await coordinator.revealPodAndSettle("NT-4091", dockKey.preimage);
   const snapAfter = coordinator.getSnapshot();
   assert.equal(settled.status, "SETTLED");
   assert.equal(ConsigneeVault.verifyPreimage(settled.paymentHash, settled.preimageRevealed), true);
@@ -114,7 +117,7 @@ async function main() {
     carrierNetCkb: 10,
     brokerFeeBps: 800,
   });
-  await coordinator.dispatchAndLock(cancelLoad.id);
+  await coordinator.dispatchAndLock(cancelLoad.id, ConsigneeVault.generateDockKey().paymentHash);
   const cancelled = await coordinator.rejectDamagedLoad(cancelLoad.id);
   assert.equal(cancelled.status, "CANCELLED");
   console.log(`      CANCELLED & unlocked Shipper funds in ${cancelled.cancelElapsedMs}ms`);

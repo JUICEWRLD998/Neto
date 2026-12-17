@@ -1,16 +1,19 @@
 import crypto from "node:crypto";
 
-export interface SealedPodSecret {
-  paymentHash: string;
-}
+const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 
 /**
- * Isolated Consignee / Receiving Dock key vault.
- * Preimage R is generated on the Receiving Dock side and NEVER exposed to
- * Shipper or Broker until the Dock explicitly verifies cargo and calls releaseSecret().
+ * Release-key checks for the receiving dock.
+ *
+ * The dock creates the release key R on its own device and gives Neto only
+ * H = SHA256(R). The server never stores R. It sees R for the first time when
+ * the dock (or the driver who scanned the dock's QR code) presents it at
+ * delivery, and it refuses any R that does not hash to the load's H.
  */
 export class ConsigneeVault {
-  private secrets = new Map<string, { preimageR: string; paymentHashH: string }>();
+  static isHex32(value: unknown): value is string {
+    return typeof value === "string" && HEX32.test(value);
+  }
 
   static sha256Hex(preimageHex: string): string {
     const clean = preimageHex.replace(/^0x/, "");
@@ -19,44 +22,34 @@ export class ConsigneeVault {
   }
 
   static verifyPreimage(paymentHashH: string, preimageR: string): boolean {
-    if (!/^0x[0-9a-fA-F]{64}$/.test(preimageR) || !/^0x[0-9a-fA-F]{64}$/.test(paymentHashH)) {
+    if (!ConsigneeVault.isHex32(preimageR) || !ConsigneeVault.isHex32(paymentHashH)) {
       return false;
     }
     return ConsigneeVault.sha256Hex(preimageR).toLowerCase() === paymentHashH.toLowerCase();
   }
 
-  createSecret(loadId: string): SealedPodSecret {
-    const preimageBytes = crypto.randomBytes(32);
-    const preimageR = `0x${preimageBytes.toString("hex")}`;
-    const paymentHashH = ConsigneeVault.sha256Hex(preimageR);
-    this.secrets.set(loadId, { preimageR, paymentHashH });
-    return { paymentHash: paymentHashH };
-  }
-
-  hasSecret(loadId: string): boolean {
-    return this.secrets.has(loadId);
-  }
-
-  getHash(loadId: string): string | null {
-    return this.secrets.get(loadId)?.paymentHashH ?? null;
-  }
-
   /**
-   * Only callable by Receiving Dock upon physical cargo inspection.
-   * Verifies SHA256(R) == H before returning R.
+   * What a dock device does: make R locally and publish only H.
+   * Used by scripts and tests that act as the dock. The API never calls it.
    */
-  releaseSecret(loadId: string, expectedHashH: string): string {
-    const entry = this.secrets.get(loadId);
-    if (!entry) {
-      throw new Error(`Consignee vault has no sealed secret for load ${loadId}`);
-    }
-    if (!ConsigneeVault.verifyPreimage(expectedHashH, entry.preimageR)) {
-      throw new Error(`Consignee vault integrity mismatch for load ${loadId}`);
-    }
-    return entry.preimageR;
+  static generateDockKey(): { preimage: string; paymentHash: string } {
+    const preimage = `0x${crypto.randomBytes(32).toString("hex")}`;
+    return { preimage, paymentHash: ConsigneeVault.sha256Hex(preimage) };
   }
 
-  clear(loadId: string): void {
-    this.secrets.delete(loadId);
+  /** Throws unless `preimage` is the key for `paymentHash`. */
+  static assertRelease(loadId: string, paymentHash: string | null, preimage: unknown): string {
+    if (!paymentHash) {
+      throw new Error(`Load ${loadId} has no locked payment hash`);
+    }
+    if (!ConsigneeVault.isHex32(preimage)) {
+      throw new Error("Release key must be 32 bytes of hex (0x + 64 hex characters)");
+    }
+    if (!ConsigneeVault.verifyPreimage(paymentHash, preimage)) {
+      throw new Error(
+        `Release key does not match load ${loadId}: SHA256(key) is not the payment hash the dock published`
+      );
+    }
+    return preimage.toLowerCase();
   }
 }

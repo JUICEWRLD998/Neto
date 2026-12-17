@@ -110,6 +110,8 @@ export interface SettlementGateway {
     timestamp: string;
   }): Promise<DetentionTickResult>;
   settleHoldInvoice(paymentHash: string, preimage: string): Promise<SettleHoldResult>;
+  /** The carrier settled on its own node; wait until the shipper's payment shows Success. */
+  awaitExternalSettlement(paymentHash: string, preimage: string): Promise<SettleHoldResult>;
   cancelHoldInvoice(paymentHash: string): Promise<CancelHoldResult>;
   rebalanceForDemo(minFreightCkb?: number): Promise<ChannelSnapshot[]>;
 }
@@ -282,7 +284,7 @@ export class LiveFiberGateway implements SettlementGateway {
         to: "broker",
       }),
       this.mapChannelSnapshot(bc, {
-        label: `Broker -> Carrier (${brokerFeePct}% Disclosed Hop)`,
+        label: "Broker -> Carrier (Freight Hop 2)",
         from: "broker",
         to: "carrier",
       }),
@@ -606,6 +608,29 @@ export class LiveFiberGateway implements SettlementGateway {
     };
   }
 
+  async awaitExternalSettlement(paymentHash: string, preimage: string): Promise<SettleHoldResult> {
+    const t0 = Date.now();
+    const settled = await waitFor(
+      async () => {
+        const p = await this.shipper.getPayment(paymentHash);
+        if (p.status === "Failed") {
+          throw new Error(`Shipper payment failed: ${p.failed_error ?? "unknown"}`);
+        }
+        return p.status === "Success" ? p : null;
+      },
+      `Shipper payment Success after carrier own-node settle (${paymentHash})`,
+      20_000,
+      200
+    );
+    const channels = await this.refreshChannels();
+    return {
+      settleElapsedMs: Date.now() - t0,
+      preimageRevealedToShipper:
+        settled.payment_preimage?.toLowerCase() === preimage.toLowerCase(),
+      channels,
+    };
+  }
+
   async cancelHoldInvoice(paymentHash: string): Promise<CancelHoldResult> {
     const t0 = Date.now();
     await this.carrier.cancelInvoice(paymentHash);
@@ -732,7 +757,7 @@ export class SandboxReplayGateway implements SettlementGateway {
         id:
           p0?.channels?.brokerToCarrier?.channelId ??
           "0x8a388794a04973002a87e67219ae36b435dda836defcdf78f87ae47d50582ec3",
-        label: "Broker -> Carrier (8.0% Disclosed Hop)",
+        label: "Broker -> Carrier (Freight Hop 2)",
         from: "broker",
         to: "carrier",
         isPublic: true,
@@ -893,6 +918,10 @@ export class SandboxReplayGateway implements SettlementGateway {
       preimageRevealedToShipper: true,
       channels: await this.refreshChannels(),
     };
+  }
+
+  async awaitExternalSettlement(paymentHash: string, preimage: string): Promise<SettleHoldResult> {
+    return this.settleHoldInvoice(paymentHash, preimage);
   }
 
   async cancelHoldInvoice(paymentHash: string): Promise<CancelHoldResult> {

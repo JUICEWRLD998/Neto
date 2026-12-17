@@ -120,6 +120,8 @@ app.post<{
     freeTimeSec?: number;
     detentionRateCkbPerTick?: number;
     dispatchImmediately?: boolean;
+    /** Required with dispatchImmediately: H = SHA256(R) from the dock's device. */
+    paymentHash?: string;
   };
 }>("/api/loads", async (request, reply) => {
   try {
@@ -153,7 +155,7 @@ app.post<{
       detentionRateCkbPerTick,
     });
     if (body.dispatchImmediately) {
-      load = await coordinator.dispatchAndLock(load.id);
+      load = await coordinator.dispatchAndLock(load.id, body.paymentHash);
     }
     return { load, state: coordinator.getSnapshot() };
   } catch (err) {
@@ -172,9 +174,9 @@ app.post<{
   }
 });
 
-app.post<{ Params: { id: string } }>("/api/loads/:id/dispatch", async (request, reply) => {
+app.post<{ Params: { id: string }; Body: { paymentHash?: string } }>("/api/loads/:id/dispatch", async (request, reply) => {
   try {
-    const load = await coordinator.dispatchAndLock(request.params.id);
+    const load = await coordinator.dispatchAndLock(request.params.id, request.body?.paymentHash);
     return { load, state: coordinator.getSnapshot() };
   } catch (err) {
     if (err instanceof InsufficientLiquidityError) {
@@ -210,22 +212,41 @@ app.post<{ Params: { id: string } }>("/api/loads/:id/arrive-dock", async (reques
   }
 });
 
-app.post<{
-  Params: { id: string };
-  Body: { sealNumber?: string; reeferTempF?: string; inspectorName?: string; notes?: string };
-}>("/api/loads/:id/reveal-pod", async (request, reply) => {
+type ReleaseBody = {
+  /** The dock's release key R. Must hash to the load's payment hash. */
+  preimage?: string;
+  sealNumber?: string;
+  reeferTempF?: string;
+  inspectorName?: string;
+  notes?: string;
+};
+
+app.post<{ Params: { id: string }; Body: { dot?: string } }>("/api/loads/:id/carrier-check", async (request, reply) => {
   try {
-    const load = await coordinator.revealPodAndSettle(request.params.id, request.body ?? {});
+    const load = coordinator.checkCarrierAtDock(request.params.id, request.body?.dot);
     return { load, state: coordinator.getSnapshot() };
   } catch (err) {
     return reply.code(400).send({ error: (err as Error).message });
   }
 });
 
-app.post<{ Params: { id: string } }>("/api/loads/:id/release-key-only", async (request, reply) => {
+// Dock (or the driver who scanned the dock's QR) presents R; Neto's hosted carrier node settles.
+app.post<{ Params: { id: string }; Body: ReleaseBody }>("/api/loads/:id/reveal-pod", async (request, reply) => {
   try {
-    const handoff = coordinator.releasePodKeyForOwnNode(request.params.id);
-    return { handoff, state: coordinator.getSnapshot() };
+    const { preimage, ...inspection } = request.body ?? {};
+    const load = await coordinator.revealPodAndSettle(request.params.id, preimage, inspection);
+    return { load, state: coordinator.getSnapshot() };
+  } catch (err) {
+    return reply.code(400).send({ error: (err as Error).message });
+  }
+});
+
+// The carrier already settled on its own fnn node; record it once the shipper's payment shows Success.
+app.post<{ Params: { id: string }; Body: ReleaseBody }>("/api/loads/:id/settled-own-node", async (request, reply) => {
+  try {
+    const { preimage, ...inspection } = request.body ?? {};
+    const load = await coordinator.confirmOwnNodeSettlement(request.params.id, preimage, inspection);
+    return { load, state: coordinator.getSnapshot() };
   } catch (err) {
     return reply.code(400).send({ error: (err as Error).message });
   }

@@ -12,7 +12,7 @@ import {
   canTransition,
   computeFreightEconomics,
 } from "../src/domain/load-machine.js";
-import { NetoCoordinator } from "../src/engine.js";
+import { NetoCoordinator, normalizeDot, payeeDot } from "../src/engine.js";
 import { SandboxReplayGateway } from "../src/fiber/gateway.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -66,22 +66,25 @@ describe("LoadMachine state transitions & invariants", () => {
   });
 });
 
-describe("ConsigneeVault cryptographic secret isolation", () => {
-  it("generates SHA256(R)==H, blocks forged preimages, and releases R only for matching H", () => {
-    const vault = new ConsigneeVault();
-    const { paymentHash } = vault.createSecret("NT-TEST-1");
+describe("Dock release key checks", () => {
+  it("accepts only the R that hashes to the dock's published H", () => {
+    const { preimage, paymentHash } = ConsigneeVault.generateDockKey();
     assert.match(paymentHash, /^0x[0-9a-f]{64}$/);
-    assert.equal(vault.hasSecret("NT-TEST-1"), true);
+    assert.equal(ConsigneeVault.verifyPreimage(paymentHash, preimage), true);
 
     const forged = "0x" + "11".repeat(32);
     assert.equal(ConsigneeVault.verifyPreimage(paymentHash, forged), false);
-    assert.throws(() => vault.releaseSecret("NT-TEST-1", forged), /integrity mismatch/);
+    assert.throws(() => ConsigneeVault.assertRelease("NT-T", paymentHash, forged), /does not match/);
+    assert.throws(() => ConsigneeVault.assertRelease("NT-T", paymentHash, "0x1234"), /32 bytes/);
+    assert.throws(() => ConsigneeVault.assertRelease("NT-T", null, preimage), /no locked payment hash/);
+    assert.equal(ConsigneeVault.assertRelease("NT-T", paymentHash, preimage), preimage);
+  });
 
-    const releasedR = vault.releaseSecret("NT-TEST-1", paymentHash);
-    assert.equal(ConsigneeVault.verifyPreimage(paymentHash, releasedR), true);
-
-    vault.clear("NT-TEST-1");
-    assert.equal(vault.hasSecret("NT-TEST-1"), false);
+  it("reads the payee USDOT number and normalizes what the dock types", () => {
+    assert.equal(payeeDot("Kofi Haulage LLC (DOT-3910421)"), "DOT-3910421");
+    assert.equal(payeeDot("No number here"), null);
+    assert.equal(normalizeDot("usdot 3910421"), "DOT-3910421");
+    assert.equal(normalizeDot("12"), null);
   });
 });
 
@@ -129,11 +132,16 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     });
     await coord.init();
 
-    // 1. Dispatch & Lock
-    const locked = await coord.dispatchAndLock("NT-4091");
+    // 1. Dock makes its key on its own device; Neto gets only H
+    const dock = ConsigneeVault.generateDockKey();
+    const locked = await coord.dispatchAndLock("NT-4091", dock.paymentHash);
     assert.equal(locked.status, "LOCKED");
-    assert.equal(locked.preimageRevealed, null); // R strictly hidden before dock reveal
-    assert.equal(coord.hasConsigneeSecret("NT-4091"), true);
+    assert.equal(locked.paymentHash, dock.paymentHash);
+    assert.equal(locked.preimageRevealed, null);
+    assert.ok(
+      !JSON.stringify(coord.getSnapshot()).includes(dock.preimage.slice(2)),
+      "R must not appear in server state before release"
+    );
 
     // 2. Rogue Broker theft attempt rejected
     const attack = await coord.simulateRogueBrokerAttack("NT-4091");
@@ -148,12 +156,25 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     assert.equal(mid.status, "DETENTION");
     assert.ok(mid.detentionTicksCount >= 2, `Expected >=2 ticks, got ${mid.detentionTicksCount}`);
 
-    // 4. Receiving Dock reveals R -> atomic settlement halts detention
-    const settled = await coord.revealPodAndSettle("NT-4091");
+    // 4. A wrong key is refused and changes nothing
+    await assert.rejects(
+      () => coord.revealPodAndSettle("NT-4091", "0x" + "22".repeat(32)),
+      /does not match/
+    );
+    assert.equal(coord.getSnapshot().loads.find((l) => l.id === "NT-4091")!.status, "DETENTION");
+
+    // 5. The real R is still refused until the dock has checked the carrier at the door
+    await assert.rejects(
+      () => coord.revealPodAndSettle("NT-4091", dock.preimage),
+      /Check the carrier at the door/
+    );
+    assert.equal(coord.checkCarrierAtDock("NT-4091", "DOT-3910421").carrierCheck?.match, true);
+
+    // 6. Dock releases the real R -> atomic settlement halts detention
+    const settled = await coord.revealPodAndSettle("NT-4091", dock.preimage);
     assert.equal(settled.status, "SETTLED");
-    assert.ok(settled.preimageRevealed);
-    assert.equal(ConsigneeVault.verifyPreimage(settled.paymentHash!, settled.preimageRevealed!), true);
-    assert.equal(coord.hasConsigneeSecret("NT-4091"), false); // Vault cleared
+    assert.equal(settled.preimageRevealed, dock.preimage);
+    assert.equal(settled.settledVia, "hosted-node");
 
     const snap = coord.getSnapshot();
     assert.equal(snap.channels[0].offeredTlcCkb, 0);
@@ -170,7 +191,7 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     const coord = new NetoCoordinator(gateway, { db: makeTempDb() });
     await coord.init();
 
-    await coord.dispatchAndLock("NT-4091");
+    await coord.dispatchAndLock("NT-4091", ConsigneeVault.generateDockKey().paymentHash);
     const cancelled = await coord.rejectDamagedLoad("NT-4091");
     assert.equal(cancelled.status, "CANCELLED");
 
@@ -183,20 +204,54 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     coord.shutdown();
   });
 
-  it("supports non-custodial own-node POD key release without hosted settle", async () => {
+  it("refuses to dispatch without the dock's payment hash", async () => {
     const gateway = new SandboxReplayGateway();
     await gateway.init();
     const coord = new NetoCoordinator(gateway, { db: makeTempDb() });
     await coord.init();
 
-    const locked = await coord.dispatchAndLock("NT-4091");
-    const handoff = coord.releasePodKeyForOwnNode("NT-4091");
+    await assert.rejects(() => coord.dispatchAndLock("NT-4091", undefined), /payment hash H/);
+    await assert.rejects(() => coord.dispatchAndLock("NT-4091", "0xabc"), /payment hash H/);
+    assert.equal(coord.getSnapshot().loads.find((l) => l.id === "NT-4091")!.status, "DRAFT");
+    coord.shutdown();
+  });
 
-    assert.equal(handoff.loadId, "NT-4091");
-    assert.equal(handoff.paymentHash, locked.paymentHash);
-    assert.equal(ConsigneeVault.verifyPreimage(handoff.paymentHash, handoff.preimage), true);
-    assert.match(handoff.cliCommand, /own-carrier-settle\.mjs/);
+  it("records a carrier's own-node settlement after checking R", async () => {
+    const gateway = new SandboxReplayGateway();
+    await gateway.init();
+    const coord = new NetoCoordinator(gateway, { db: makeTempDb() });
+    await coord.init();
 
+    const dock = ConsigneeVault.generateDockKey();
+    await coord.dispatchAndLock("NT-4091", dock.paymentHash);
+    await assert.rejects(
+      () => coord.confirmOwnNodeSettlement("NT-4091", "0x" + "33".repeat(32)),
+      /does not match/
+    );
+    const settled = await coord.confirmOwnNodeSettlement("NT-4091", dock.preimage);
+    assert.equal(settled.status, "SETTLED");
+    assert.equal(settled.settledVia, "own-node");
+    coord.shutdown();
+  });
+
+  it("keeps the payment locked when the carrier at the door is not the payee", async () => {
+    const gateway = new SandboxReplayGateway();
+    await gateway.init();
+    const coord = new NetoCoordinator(gateway, { db: makeTempDb() });
+    await coord.init();
+
+    const dock = ConsigneeVault.generateDockKey();
+    await coord.dispatchAndLock("NT-4091", dock.paymentHash);
+
+    const mismatch = coord.checkCarrierAtDock("NT-4091", "DOT-7777777");
+    assert.equal(mismatch.carrierCheck?.match, false);
+    await assert.rejects(() => coord.revealPodAndSettle("NT-4091", dock.preimage), /carrier check failed/);
+    assert.equal(coord.getSnapshot().loads.find((l) => l.id === "NT-4091")!.status, "LOCKED");
+
+    const ok = coord.checkCarrierAtDock("NT-4091", "3910421");
+    assert.equal(ok.carrierCheck?.match, true);
+    const settled = await coord.revealPodAndSettle("NT-4091", dock.preimage);
+    assert.equal(settled.status, "SETTLED");
     coord.shutdown();
   });
 
@@ -215,7 +270,7 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     });
 
     await assert.rejects(
-      () => coord.dispatchAndLock(oversized.id),
+      () => coord.dispatchAndLock(oversized.id, ConsigneeVault.generateDockKey().paymentHash),
       (err: unknown) => {
         const e = err as { code?: string; shortfallCkb?: number };
         assert.equal(e.code, "INSUFFICIENT_LIQUIDITY");
