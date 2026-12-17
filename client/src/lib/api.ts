@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import type { LoadRecord, SystemSnapshot, TreasuryResponse, VerifiedOnChainPodCell } from "@/types";
+import type {
+  FmcsaRecord,
+  LoadRecord,
+  PassportData,
+  SystemSnapshot,
+  TreasuryResponse,
+  VerifiedOnChainPodCell,
+  WebhookRecord,
+} from "@/types";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
@@ -26,7 +34,23 @@ async function postJson<T>(url: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
+async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(`${API_BASE}${url}`);
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : `Request failed (${res.status})`);
+  return data as T;
+}
+
 export const netoApi = {
+  getFmcsa: (dot: string) => getJson<FmcsaRecord>(`/api/fmcsa/${encodeURIComponent(dot.trim())}`),
+  getPassport: (dot: string) => getJson<PassportData>(`/api/passport/${encodeURIComponent(dot.trim())}`),
+  listWebhooks: async () => (await getJson<{ webhooks: WebhookRecord[] }>("/api/webhooks")).webhooks,
+  createWebhook: (url: string) => postJson<WebhookRecord>("/api/webhooks", { url }),
+  deleteWebhook: async (id: string) => {
+    const res = await fetch(`${API_BASE}/api/webhooks/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!res.ok) throw new Error(`Could not delete webhook (${res.status})`);
+  },
+  testWebhook: (id: string) => postJson<WebhookRecord>(`/api/webhooks/${encodeURIComponent(id)}/test`),
   getState: async (): Promise<SystemSnapshot> => {
     const res = await fetch(`${API_BASE}/api/state`);
     if (!res.ok) {

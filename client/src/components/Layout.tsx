@@ -2,11 +2,13 @@ import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   Activity,
+  Code2,
   FileCheck2,
   Landmark,
   Menu,
   Moon,
   Package,
+  PiggyBank,
   Sun,
   X,
 } from "lucide-react";
@@ -28,6 +30,8 @@ const APP_NAV = [
   { to: "/live", label: "Active load", icon: Activity },
   { to: "/treasury", label: "Treasury", icon: Landmark },
   { to: "/receipts", label: "Receipts", icon: FileCheck2 },
+  { to: "/money", label: "Money", icon: PiggyBank },
+  { to: "/developers", label: "Developers", icon: Code2 },
 ];
 
 export function Layout({ children, snapshot, connected, apiError, onRetry }: LayoutProps) {

@@ -47,6 +47,50 @@ export interface CarrierCheck {
   presentedDot: string;
   match: boolean;
   checkedAt: string;
+  /** FMCSA authority of the carrier at the door. Release is refused when it is INACTIVE. */
+  fmcsa?: FmcsaRecord | null;
+}
+
+/** Carrier authority record from FMCSA (QCMobile API) or, without a web key, the labelled demo directory. */
+export interface FmcsaRecord {
+  dot: string;
+  legalName: string | null;
+  mc: string | null;
+  authority: "ACTIVE" | "INACTIVE" | "NOT_FOUND";
+  source: "FMCSA_QCMOBILE" | "DEMO_DIRECTORY";
+  checkedAt: string;
+}
+
+/** Public delivery record for one carrier, computed only from settled receipts. */
+export interface PassportData {
+  dot: string;
+  legalName: string | null;
+  fmcsa: FmcsaRecord | null;
+  loadsDelivered: number;
+  totalFreightCkb: number;
+  detentionEarnedCkb: number;
+  avgSettleMs: number | null;
+  ownNodeSettles: number;
+  receipts: {
+    loadId: string;
+    corridor: string;
+    txHash: string;
+    explorerUrl: string;
+    settledAt: string;
+    carrierNetCkb: number;
+    detentionTotalCkb: number;
+    sealNumber?: string;
+  }[];
+}
+
+export interface WebhookRecord {
+  id: string;
+  url: string;
+  createdAt: string;
+  lastStatus: number | null;
+  lastDeliveryAt: string | null;
+  /** Only present in the response that creates the webhook. */
+  secret?: string;
 }
 
 export interface LoadRecord {
@@ -83,6 +127,8 @@ export interface LoadRecord {
   inspection?: PodInspection | null;
   /** Last dock check of the carrier at the door against the load's payee carrier. */
   carrierCheck?: CarrierCheck | null;
+  /** Carrier's own CKB address. The receipt cell is locked to it when set. */
+  carrierAddress?: string | null;
   /** Who called settle_invoice: Neto's hosted carrier node, or the carrier's own node. */
   settledVia?: "hosted-node" | "own-node" | null;
   createdAt: string;

@@ -2,7 +2,11 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Layout } from "@/components/Layout";
 import { useNetoStream } from "@/lib/api";
 import { ClaimPage } from "@/pages/ClaimPage";
+import { Developers } from "@/pages/Developers";
 import { DispatchBoard } from "@/pages/DispatchBoard";
+import { Documents } from "@/pages/Documents";
+import { Money } from "@/pages/Money";
+import { Passport } from "@/pages/Passport";
 import { Home } from "@/pages/Home";
 import { LiveConsole } from "@/pages/LiveConsole";
 import { LoadRoleView } from "@/pages/LoadRoleView";
@@ -41,6 +45,10 @@ export default function App() {
             element={<Treasury snapshot={snapshot} onSnapshot={setSnapshot} />}
           />
           <Route path="/receipts" element={<Receipts snapshot={snapshot} />} />
+          <Route path="/docs/:id" element={<Documents snapshot={snapshot} />} />
+          <Route path="/money" element={<Money snapshot={snapshot} />} />
+          <Route path="/passport/:dot" element={<Passport snapshot={snapshot} />} />
+          <Route path="/developers" element={<Developers />} />
           <Route
             path="/claim/:id"
             element={<ClaimPage snapshot={snapshot} onSnapshot={setSnapshot} />}

@@ -79,7 +79,9 @@ export interface LoadRecord {
     presentedDot: string;
     match: boolean;
     checkedAt: string;
+    fmcsa?: FmcsaRecord | null;
   } | null;
+  carrierAddress?: string | null;
   settledVia?: "hosted-node" | "own-node" | null;
   createdAt: string;
   updatedAt: string;
@@ -200,4 +202,46 @@ export interface SystemSnapshot {
   loads: LoadRecord[];
   receipts: PodReceipt[];
   updatedAt: string;
+}
+
+/** Carrier authority record from FMCSA (QCMobile API) or, without a web key, the labelled demo directory. */
+export interface FmcsaRecord {
+  dot: string;
+  legalName: string | null;
+  mc: string | null;
+  authority: "ACTIVE" | "INACTIVE" | "NOT_FOUND";
+  source: "FMCSA_QCMOBILE" | "DEMO_DIRECTORY";
+  checkedAt: string;
+}
+
+/** Public delivery record for one carrier, computed only from settled receipts. */
+export interface PassportData {
+  dot: string;
+  legalName: string | null;
+  fmcsa: FmcsaRecord | null;
+  loadsDelivered: number;
+  totalFreightCkb: number;
+  detentionEarnedCkb: number;
+  avgSettleMs: number | null;
+  ownNodeSettles: number;
+  receipts: {
+    loadId: string;
+    corridor: string;
+    txHash: string;
+    explorerUrl: string;
+    settledAt: string;
+    carrierNetCkb: number;
+    detentionTotalCkb: number;
+    sealNumber?: string;
+  }[];
+}
+
+export interface WebhookRecord {
+  id: string;
+  url: string;
+  createdAt: string;
+  lastStatus: number | null;
+  lastDeliveryAt: string | null;
+  /** Only present in the response that creates the webhook. */
+  secret?: string;
 }
