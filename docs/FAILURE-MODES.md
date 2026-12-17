@@ -95,3 +95,18 @@ Receipt mints run one at a time, and each waits up to 90 seconds for the previou
 At settlement, if the request omits the seal number, reefer temperature or inspector name, the server writes defaults (`finalizeSettlement` in `server/src/engine.ts`): a seal number derived from the load id, an inspector name, and a temperature text that depends on the equipment. These defaults go into the receipt. A receipt with blank dock input is therefore not evidence that an inspection took place. This should be changed so blanks stay blank.
 
 Evidence: the own-node receipt `0x85de022b…20aa` (`NT-5742`) carries seal `SL-57428`, temperature `Ambient (Dry)` and inspector `D. Okafor · Bay B-14`. The script that made it sent no inspection fields, so those values are the server's defaults and not data from a dock.
+
+## Funding, payout and refund failures
+
+| Failure | What the code does |
+|---|---|
+| Deposit transaction is still pending | `POST /api/loads/:id/funding` waits about 20 seconds, then answers 202 and the client asks again. |
+| Deposit too small, wrong address, or the paying address cannot be read | 400 with `DEPOSIT_TOO_SMALL`, `DEPOSIT_NOT_FOUND` or `FUNDER_UNKNOWN`. Nothing is recorded. |
+| Same deposit posted for a second load | 409 `DEPOSIT_ALREADY_USED`. |
+| Lock before funding | 409 `FUNDING_REQUIRED`. |
+| Carrier payout fails after settle | Fiber settlement stands. The payout is retried three times, then shown as `payout_failed` with the reason. `POST /api/loads/:id/payout-retry` tries again. |
+| Refund fails after reject or cancel | Retried three times, then `refund_failed`. `POST /api/loads/:id/refund-retry` tries again. |
+| Carrier wallet has too little CKB for a payout or a receipt | Payout shows failed with "Insufficient CKB"; the receipt step reports that no on-chain receipt exists. Each receipt cell locks about 640 CKB. |
+| Receipt cell cannot be written | Retried three times. In live mode the load then says no receipt exists. A simulated receipt is never stored. |
+
+Evidence: scenario G of `scripts/p5-e2e-verify.mjs` ran a real deposit, a committed payout of 101 CKB (100 plus 1 detention) and a committed refund. The paths for a stalled payout and for a restart in the middle of a payout have unit tests only.

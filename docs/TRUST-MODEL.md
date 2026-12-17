@@ -113,3 +113,24 @@ In the hosted path, the carrier's hold invoice sits on a carrier node that Neto 
 5. **Hosted custody** for the last step, and one operator for all three nodes.
 6. **No tested behaviour for a stalled hop or a hold expiry.**
 7. **Testnet.** No mainnet funds have moved and no independent security review has been done.
+
+## Wallet funding and custody
+
+A shipper funds a wallet-funded CKB load with one on-chain transfer to Neto's deposit address. From that moment Neto's nodes hold the money until the dock releases the key or the load is rejected. This is custody, in the same way a Lightning service provider holds funds for a payment to work. It is the one step in Neto that asks the shipper to trust the operator.
+
+What limits that custody:
+
+- The server accepts a deposit only after it reads the transaction from a CKB node: committed, paid to the deposit address, at least the required amount, not used for another load. The paying address is read from the first input, because the refund goes back there.
+- The money cannot move to the carrier without the dock's key R, which the server never holds before release. The broker never holds it at all.
+- A rejected or cancelled load is refunded on chain to the paying address, minus detention already streamed and a 0.001 CKB fee reserve. A refund that fails is retried three times and then shown as failed with a retry endpoint.
+- After a hosted settle, Neto sends the carrier's net plus detention on chain to the payout address given with the load. A failed payout never undoes the Fiber settlement.
+
+What it does not limit:
+
+- The operator can still refuse or fail to pay out. There is no on-chain escrow script holding the deposit. A production design would replace this step with non-custodial funding, such as the shipper opening a channel from their own node.
+- A deposit larger than required is refunded in full on reject, but the surplus is not returned on settle.
+- Nothing binds a deposit transaction to a load id. Someone who sees a deposit hash before the owner posts it could post it for their own load.
+- Deposits, payouts and refunds are on chain, so each must be at least 61 CKB. Wallet-funded loads start at 100 CKB carrier pay.
+- nUSD loads are funded from Neto's own test pool, not from a wallet.
+
+The dock link is also single use: when the dock opens it, the server swaps the invite token for a fresh one and the old one stops working. A dispatcher who opens the link first can still act as the dock, but the real dock then finds a dead link.

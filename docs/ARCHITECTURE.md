@@ -102,3 +102,22 @@ The transitions are in `server/src/domain/load-machine.ts`.
 ## Client routes
 
 `/` home, `/dispatch` shipments and new-load form, `/live` load console, `/dock/:id` dock page, `/claim/:id` driver page, `/receipts`, `/treasury`, `/money`, `/docs/:id` (rate confirmation, bill of lading, proof of delivery), `/passport/:dot`, `/integrations` (webhooks and API notes), `/trust-proof` (rogue broker demo, needs test tools). `/loads/:id` redirects to `/live?load=:id`. `/developers` redirects to `/integrations`. `/security` redirects to `/trust-proof`. The app reads state from `GET /api/state` and `GET /api/stream`.
+
+## Funding, payout and refund
+
+```
+ shipper wallet --(1 on-chain transfer)--> Neto deposit address (shipper node wallet)
+                                                     |
+        POST /api/loads/:id/funding  <-- tx hash     |  server reads tx from a CKB node
+                                                     v
+                                          load_funding row: verified
+                                                     |
+                 owner locks escrow ---> Fiber hold invoice (3 hops)
+                                                     |
+                                    dock releases R -> settle
+                                                     |
+           carrier node wallet --(on-chain payout)--> carrier address
+           shipper node wallet --(refund on reject/cancel)--> paying address
+```
+
+State lives in the `load_funding` table in `server/data/neto.db`: load id, deposit tx hash (unique), paying address, amount, status, payout tx, refund tx, error. Code: `server/src/funding.ts` (verification, payout, refund, retries), `server/src/ckb/transfer.ts` (CKB transfers and deposit reads). Endpoints: `POST /api/loads/:id/funding`, `/cancel`, `/payout-retry`, `/refund-retry`. The browser side is `client/src/components/FundPanel.tsx` (wallet connect and the transfer) and `MoneyTrail.tsx`.

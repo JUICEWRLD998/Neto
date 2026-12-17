@@ -6,7 +6,7 @@ Neto is a freight escrow on the Fiber Network. A shipper locks the payment for a
 
 **The claim:** the broker never touches the money, yet still earns a disclosed fee in the same payment, and the carrier is paid when the dock signs.
 
-**Status, stated plainly:** everything runs on CKB Pudge testnet with `fnn v0.10.1`, on three Fiber nodes that we operate ourselves. No mainnet money has moved. There are no customer interviews yet. There is no hosted link yet. The table under "What is working, simulated, and not yet" lists every limit.
+**Status, stated plainly:** everything runs on CKB Pudge testnet with `fnn v0.10.1`, on three Fiber nodes that we operate ourselves. Wallet funding is custodial while a load is in flight. No mainnet money has moved. There are no customer interviews yet. There is no hosted link yet. The table under "What is working, simulated, and not yet" lists every limit.
 
 ## The problem
 
@@ -24,12 +24,13 @@ Four parties, three devices. The dispatcher (shipper or broker side) uses the co
 |---|---|---|
 | 1. Draft | Dispatcher | Creates the load (parties, carrier USDOT number, carrier net amount, broker fee, detention terms). The server returns an owner token and a dock token once, and stores only their SHA-256 hashes. |
 | 2. Dock registers its hash | Dock | Opens the dock link on its own device (`/dock/:id#t=<dock token>`). The device makes a random key **R** and sends only **H = SHA256(R)**. R stays in that browser's local storage. |
-| 3. Lock escrow | Dispatcher | Locks the payment to the dock's H: one hold invoice on the carrier node, paid by the shipper through the broker as a trampoline hop. The broker fee is checked with `dry_run` first. The broker forwards a hash-locked payment it cannot settle. Locking is refused until H exists. |
+| 2b. Fund the load | Shipper | Connects a CKB testnet wallet in the browser (JoyID, MetaMask, UniSat and others through the CCC connector) and sends one transfer to Neto's deposit address. The server checks the transaction on chain: committed, paid to the deposit address, large enough, never used before, and it records the paying address for refunds. Neto's nodes hold this deposit until the dock releases it or the load is rejected. This step is custodial. |
+| 3. Lock escrow | Dispatcher | Locks the payment to the dock's H: one hold invoice on the carrier node, paid by the shipper through the broker as a trampoline hop. The broker fee is checked with `dry_run` first. The broker forwards a hash-locked payment it cannot settle. Locking is refused until H exists and the deposit is verified. |
 | 4. Arrive | Dock | Confirms the truck at the door. After free time, detention streams to the carrier as one Fiber `keysend` per tick, with the load ID and timestamp in `custom_records`, over a direct shipper-to-carrier channel. |
 | 5. Check the carrier | Dock | Types the USDOT number shown on the truck. Release is refused until it equals the payee carrier's USDOT on the load. With an FMCSA web key set, release is also refused for an INACTIVE or unknown authority. |
-| 6. Release | Dock, driver | After inspection the dock shows a QR code that carries R in the URL fragment. The driver's phone checks SHA256(R) = H locally. Then either one tap settles on Neto's hosted carrier node, or the carrier runs `settle_invoice` on its own `fnn` node. The carrier and the broker are paid in the same settle. |
+| 6. Release | Dock, driver | After inspection the dock shows a QR code that carries R in the URL fragment. The driver's phone checks SHA256(R) = H locally. Then either one tap settles on Neto's hosted carrier node, or the carrier runs `settle_invoice` on its own `fnn` node. The carrier and the broker are paid in the same settle. On the hosted path Neto then sends the carrier's money on chain to the payout address given when the load was created. |
 | 7. Receipt | Neto | A receipt cell (load, H, R, fee split, detention total, inspection data) is written to CKB, locked to the carrier's address when one was given. Anyone can read it back from the chain. |
-| Reject | Dock | Damaged cargo: the dock token holder rejects, the hold invoice is cancelled, and the shipper's funds unlock. If R is lost and nobody acts, the hold has a 24 hour final expiry and Fiber returns the funds. |
+| Reject | Dock | Damaged cargo: the dock token holder rejects, the hold invoice is cancelled, and the shipper's deposit is refunded on chain to the paying address, minus detention already streamed. If R is lost and nobody acts, the hold has a 24 hour final expiry and Fiber returns the funds. |
 
 Who can move the money:
 
@@ -55,13 +56,16 @@ What Neto does not do: prove who the payee carrier really is. The dispatcher typ
 | Door check against the payee USDOT | Working | Run live: wrong USDOT refused, right USDOT then released. |
 | FMCSA authority check | Not run live | Needs `FMCSA_WEBKEY`. Covered by a unit test with a stubbed FMCSA response. It has never run against the live FMCSA API. Without a key the authority is shown as UNVERIFIED and does not block release. |
 | Detention stream by `keysend` with `custom_records` | Working, on a compressed clock | 5 seconds of free time stands for 2 hours; one 2 second tick stands for 1 minute. The stream uses a direct shipper-to-carrier channel that exists only because we operate all three nodes. |
-| Settle on Neto's hosted carrier node | Working, custodial | The carrier's money lands on a node that Neto operates. The code has no payout or withdrawal step. |
+| Wallet funding: deposit verified on chain | Working on testnet | Scenario G of the live suite sends a real deposit from a separate wallet; the server verifies it, refuses a reused hash, and refuses to lock before funding. The browser wallet picker lists JoyID, MetaMask, OKX, UniSat and UTXO Global. Signing with a real wallet extension has not been tested. |
+| Settle on Neto's hosted carrier node, then on-chain payout | Working, custodial | Live run: the carrier address received exactly carrier net plus detention (101 CKB) through a committed payout. If the payout fails it is retried three times and then shown as failed, with a retry endpoint. Settlement never waits on it. |
+| On-chain refund on reject or cancel | Working | Live run: a cancelled funded draft was refunded to the paying address, minus a 0.001 CKB fee reserve, in a committed transaction. |
+| nUSD, a test stablecoin | Working, test path | A per-load option. nUSD is a token we issued on Pudge for this project, funded from Neto's test pool, not from a wallet. Live run: 216 nUSD locked, two detention keysends, settled, and a receipt cell marked nUSD. Production would use a real USD stablecoin issued as a UDT on CKB. |
 | Settle on the carrier's own `fnn` node | Working | `scripts/own-carrier-settle.mjs`; run live. Neto records the result and does not claim a settle time. |
 | Reject cargo and unlock the shipper | Working | Run live (`cancel_invoice`). Detention already streamed is not reversed. |
 | Refund when the hold expires (24 hour final expiry) | Configured, not tested | The expiry is set on the invoice and the route (`FINAL_EXPIRY_DELTA_MS`). We never waited for an expiry on testnet. The refund itself is Fiber's behaviour. |
 | Insufficient liquidity | Working | Run live: HTTP 409 with the exact shortfall and no state change. |
-| Receipt cell on CKB L1 | Working | Read back and checked live (SHA256(R) = H from chain data). If the mint fails, a simulated receipt is stored and labelled, and it is not retried. |
-| Webhooks (`load.settled`, `load.cancelled`) | Unit tests only | HMAC-signed, retried twice. Never delivered to a real external endpoint. The webhook routes have no access control (see limits). |
+| Receipt cell on CKB L1 | Working | Read back and checked live (SHA256(R) = H from chain data). A failed mint is retried three times. After that the load shows that no on-chain receipt exists; a simulated receipt is never stored in live mode. |
+| Webhooks (`load.settled`, `load.cancelled`) | Unit tests only | HMAC-signed, retried twice. Never delivered to a real external endpoint. The webhook routes need the operator's admin key (`NETO_ADMIN_TOKEN`). |
 | Carrier passport | Computed from stored receipts | Counts only non-simulated receipts for a USDOT. It is a view over this server's own data, not an external credential. |
 | Rate confirmation, bill of lading, proof of delivery pages | Rendered documents | Printable views of the load data. They are not signed or legally binding. |
 | Hosted product link | Not yet | The repository has a Dockerfile and `fly.toml`. Nothing is deployed. |
@@ -156,14 +160,14 @@ Screens: `/dispatch` (create loads), `/live` (load console), `/dock/:id` (the do
 
 Limits today:
 
-- **Testnet and one operator.** All nodes are ours. A real deployment needs the shipper, broker and carrier to run their own nodes, or use a hosted node provider. The hosted carrier path is custodial for the carrier's money.
+- **Testnet and one operator.** All nodes are ours. A real deployment needs the shipper, broker and carrier to run their own nodes, or use a hosted node provider. Wallet funding is custodial: Neto's nodes hold the deposit while the load is in flight, like a Lightning service provider. Deposits, payouts and refunds are on chain, so each must be at least 61 CKB; wallet-funded loads start at 100 CKB carrier pay.
 - **Identity is a typed number.** Neto checks that the truck's USDOT number equals the one the dispatcher typed. It does not prove the payee owns that number or the receiving wallet. FMCSA authority checks are written and unit-tested only.
-- **No access control on webhooks or reads.** Anyone who can reach the API can list, create and delete webhooks, and can read all load records. Load actions are token-gated; these are not.
+- **Reads are public.** Anyone who can reach the API can read load records and receipts. Load actions need role tokens and webhooks need the admin key.
 - **Detention is a demo.** The clock is compressed, the trigger is a button, and the stream needs a direct shipper-to-carrier channel. Production would need a check-in signed by the dock or an ELD event, and routing through a liquidity provider.
 - **Liquidity.** A lock needs the full amount available on both hops. The lock path also moves channel balance between our own nodes before locking, which is a demo convenience that cannot exist between independent parties.
 - **Receipt cost and privacy.** The receipt is a plain data cell with readable amounts and the released key R. Each of the two live receipts above holds about 583 bytes of data and locks 644 or 646 CKB of capacity (read from the chain). The wallet that pays for receipts runs dry after enough of them.
-- **Blank inspection fields get server defaults.** If the dock leaves seal number, temperature or inspector blank, the server fills in values, and they go into the receipt. The own-node receipt above (`NT-5742`) shows such defaults on chain. A receipt does not prove an inspection happened unless the dock typed those fields. This should be changed so blanks stay blank.
-- **Per-load limits.** The API accepts a carrier net amount from 1 to 300 CKB and a broker fee from 1 to 20 percent.
+- **Receipts from earlier runs.** The own-node receipt `NT-5742` on chain holds inspection values that an older version of the server filled in when the dock left fields blank. Today blank fields are stored as "Not recorded" and the dock must enter seal and inspector before release.
+- **Per-load limits.** Wallet-funded CKB loads need at least 100 CKB carrier pay. The broker fee ranges from 1 to 20 percent.
 
 Roadmap, in the order it would be done:
 
@@ -171,8 +175,7 @@ Roadmap, in the order it would be done:
 2. Run the FMCSA lookup against the live API with a real key and record the result.
 3. Talk to brokers, carriers and dock staff and record what they say, with permission.
 4. Replace the detention button with a dock-signed check-in.
-5. Store only a receipt hash on CKB and keep details off-chain for the parties.
-6. Add access control to the webhook routes.
+5. Store only a receipt hash on CKB and keep details off-chain for the parties. Today each receipt cell costs about 640 CKB.
 
 Revenue would come from a per-load settlement fee. No price has been tested with anyone.
 
