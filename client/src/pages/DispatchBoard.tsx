@@ -79,6 +79,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
   const navigate = useNavigate();
   const reduceMotion = useReducedMotion();
   const [filter, setFilter] = useState<FilterTab>("all");
+  const [page, setPage] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -125,14 +126,24 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
     };
   }, [loads, receipts]);
 
+  // Money in motion first, then loads waiting to start, then finished, then cancelled.
   const filteredLoads = useMemo(() => {
-    return loads.filter((l) => {
-      if (filter === "active") return ["LOCKED", "AT_DOCK", "DETENTION"].includes(l.status);
-      if (filter === "settled") return l.status === "SETTLED";
-      if (filter === "draft") return l.status === "DRAFT" || l.status === "CANCELLED";
-      return true;
-    });
+    const rank = (s: string) =>
+      ["LOCKED", "AT_DOCK", "DETENTION"].includes(s) ? 0 : s === "DRAFT" ? 1 : s === "SETTLED" ? 2 : 3;
+    return loads
+      .filter((l) => {
+        if (filter === "active") return ["LOCKED", "AT_DOCK", "DETENTION"].includes(l.status);
+        if (filter === "settled") return l.status === "SETTLED";
+        if (filter === "draft") return l.status === "DRAFT" || l.status === "CANCELLED";
+        return true;
+      })
+      .sort((a, b) => rank(a.status) - rank(b.status) || b.createdAt.localeCompare(a.createdAt));
   }, [loads, filter]);
+
+  const PAGE_SIZE = 10;
+  const pageCount = Math.max(1, Math.ceil(filteredLoads.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageLoads = filteredLoads.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
 
   const previewBrokerFee = Number(((carrierNetCkb * brokerFeePct) / 100).toFixed(2));
   const previewTotalLock = Number((carrierNetCkb + previewBrokerFee).toFixed(2));
@@ -262,7 +273,10 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setFilter(tab.id)}
+                onClick={() => {
+                  setFilter(tab.id);
+                  setPage(0);
+                }}
                 className={cn(
                   "rounded-[6px] px-2.5 py-1 text-[13px] font-medium transition-colors cursor-pointer",
                   filter === tab.id
@@ -300,7 +314,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                   </td>
                 </tr>
               ) : (
-                filteredLoads.map((load: LoadRecord) => (
+                pageLoads.map((load: LoadRecord) => (
                   <tr
                     key={load.id}
                     className="hover:bg-[var(--bg-elevated)] transition-colors"
@@ -359,6 +373,21 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
               )}
             </tbody>
           </table>
+          {filteredLoads.length > PAGE_SIZE && (
+            <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-5 py-3 text-[13px] text-[var(--text-secondary)]">
+              <span className="tabular-nums">
+                {safePage * PAGE_SIZE + 1} to {Math.min(filteredLoads.length, (safePage + 1) * PAGE_SIZE)} of {filteredLoads.length}
+              </span>
+              <div className="flex gap-2">
+                <Button variant="secondary" size="sm" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>
+                  Previous
+                </Button>
+                <Button variant="secondary" size="sm" disabled={safePage >= pageCount - 1} onClick={() => setPage(safePage + 1)}>
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
