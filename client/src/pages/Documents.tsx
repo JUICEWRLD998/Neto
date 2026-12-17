@@ -111,7 +111,7 @@ function RateConfirmation({ load, rate }: { load: LoadRecord; rate: number }) {
           <Field label="Broker">{load.brokerName}</Field>
           <Field label="Carrier">{load.carrierName}</Field>
           <Field label="Carrier DOT / MC">
-            {ids.dot ? `DOT ${ids.dot}` : "DOT not on file"}
+            {ids.dot ? ids.dot : "DOT not on file"}
             {" / "}
             {ids.mc ? `MC ${ids.mc}` : "MC not on file"}
             {ids.authority && ` (FMCSA authority: ${ids.authority.toLowerCase()})`}
@@ -202,7 +202,7 @@ function BillOfLading({ load }: { load: LoadRecord }) {
           <Field label="Freight broker">{load.brokerName}</Field>
           <Field label="Carrier">
             {load.carrierName}
-            {ids.dot ? ` (DOT ${ids.dot}${ids.mc ? `, MC ${ids.mc}` : ""})` : ""}
+            {ids.dot ? ` (${ids.dot}${ids.mc ? `, MC ${ids.mc}` : ""})` : ""}
           </Field>
         </Grid>
       </Section>
@@ -408,7 +408,7 @@ export function Documents({ snapshot }: { snapshot: SystemSnapshot | null }) {
           </div>
         </div>
 
-        <div role="tablist" aria-label="Freight documents" className="flex gap-1 overflow-x-auto border-b border-[var(--border-subtle)]">
+        <div role="tablist" aria-label="Freight documents" className="flex gap-1 overflow-x-auto border-b border-[var(--border-subtle)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TABS.map((t) => (
             <button
               key={t.key}
