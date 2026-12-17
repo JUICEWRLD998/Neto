@@ -56,6 +56,10 @@ export interface LoadRecord {
   brokerFeeCkb: number;
   shipperTotalCkb: number;
   status: LoadStatus;
+  /** H registered by the receiving dock (or supplied by an integration). Set before escrow is locked. */
+  dockHash: string | null;
+  dockHashSource: "dock-device" | "integration" | null;
+  /** Set when escrow is locked. */
   paymentHash: string | null;
   invoiceAddress: string | null;
   preimageRevealed: string | null;
@@ -193,12 +197,22 @@ export interface SystemSnapshot {
   engineLabel: string;
   network: string;
   demoClockLabel: string;
+  /** False on a public server: attack tests, resets and channel rebalancing are switched off. */
+  demoTools: boolean;
   nodes: NodeSummary[];
   channels: ChannelSnapshot[];
   activeLoadId: string;
   loads: LoadRecord[];
   receipts: PodReceipt[];
   updatedAt: string;
+}
+
+export type TokenRole = "owner" | "dock";
+
+/** Returned once by POST /api/loads. The server keeps only hashes of these. */
+export interface LoadTokens {
+  owner: string;
+  dock: string;
 }
 
 /** Carrier authority record from FMCSA (QCMobile API). Without a web key: UNVERIFIED, source NOT_CONFIGURED. */

@@ -1,12 +1,11 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, ExternalLink, Lock, Plus, X } from "lucide-react";
+import { ArrowRight, ExternalLink, Plus, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
-import { createDockKey } from "@/lib/dock-key";
 import { cn, formatCkb, shortHash } from "@/lib/utils";
 import type { LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
 
@@ -57,7 +56,6 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
   const [dockName, setDockName] = useState("");
   const [carrierNetCkb, setCarrierNetCkb] = useState<number | "">("");
   const [brokerFeePct, setBrokerFeePct] = useState<number | "">("");
-  const [dispatchNow, setDispatchNow] = useState(true);
   const [carrierAddress, setCarrierAddress] = useState("");
   const [detentionFreeHours, setDetentionFreeHours] = useState<number | "">(2);
   const [detentionRateCkbPerHour, setDetentionRateCkbPerHour] = useState<number | "">("");
@@ -136,13 +134,9 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
         detentionFreeHours: Number(detentionFreeHours) || 0,
         detentionRateCkbPerHour: Number(detentionRateCkbPerHour) || 0,
       });
+      // createLoad stored the owner and dock tokens for this browser. The dock makes its own
+      // release key from the invite link; escrow is locked later from the load console.
       onSnapshot(res.state);
-      if (dispatchNow) {
-        // The dock's release key is created on this device; the server gets only its hash.
-        const key = await createDockKey(res.load.id);
-        const locked = await netoApi.dispatchLoad(res.load.id, key.paymentHash);
-        onSnapshot(locked.state);
-      }
       setDrawerOpen(false);
       navigate(`/live?load=${res.load.id}`);
     } catch (err) {
@@ -597,22 +591,17 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                     </span>
                   </div>
                   <div className="flex justify-between border-t border-[var(--border-default)] pt-1.5 font-medium text-[var(--text-primary)]">
-                    <span>Total escrow lock</span>
+                    <span>Total escrow</span>
                     <span>
                       {formatCkb(previewTotalLock)}
                     </span>
                   </div>
                 </div>
 
-                <label className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={dispatchNow}
-                    onChange={(e) => setDispatchNow(e.target.checked)}
-                    className="h-4 w-4 accent-[var(--accent)]"
-                  />
-                  <span>Lock escrow immediately on creation</span>
-                </label>
+                <p className="text-[12px] text-[var(--text-muted)]">
+                  The load starts as a draft. You send the dock an invite, the dock registers its own
+                  release key, then you lock escrow.
+                </p>
 
                 {formError && (
                   <div className="rounded-[6px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-[13px] text-[var(--status-danger-text)]">
@@ -625,12 +614,8 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                     Cancel
                   </Button>
                   <Button type="submit" disabled={submitting}>
-                    <Lock className="h-3.5 w-3.5" />
-                    {submitting
-                      ? "Locking escrow…"
-                      : dispatchNow
-                      ? "Create & lock escrow"
-                      : "Save draft"}
+                    <Plus className="h-3.5 w-3.5" />
+                    {submitting ? "Creating…" : "Create load"}
                   </Button>
                 </div>
               </form>

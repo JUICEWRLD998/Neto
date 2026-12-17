@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import type {
   FmcsaRecord,
   LoadRecord,
+  LoadTokens,
   PassportData,
   SystemSnapshot,
+  TokenRole,
   TreasuryResponse,
   VerifiedOnChainPodCell,
   WebhookRecord,
@@ -11,10 +13,88 @@ import type {
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
-async function postJson<T>(url: string, body?: unknown): Promise<T> {
+/* ---------- role tokens ---------- */
+
+const tokenKey = (loadId: string) => `neto.tokens.${loadId}`;
+
+export function getTokens(loadId: string): Partial<LoadTokens> {
+  try {
+    const raw = localStorage.getItem(tokenKey(loadId));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<LoadTokens>;
+    return {
+      owner: typeof parsed.owner === "string" ? parsed.owner : undefined,
+      dock: typeof parsed.dock === "string" ? parsed.dock : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+export function getToken(loadId: string, role: TokenRole): string | null {
+  return getTokens(loadId)[role] ?? null;
+}
+
+export function setTokens(loadId: string, tokens: Partial<LoadTokens>): void {
+  const next = { ...getTokens(loadId), ...tokens };
+  localStorage.setItem(tokenKey(loadId), JSON.stringify(next));
+}
+
+/** Link a dispatcher shares with the receiving dock. The token rides in the fragment, which browsers never send. */
+export function dockInviteUrl(loadId: string): string | null {
+  const token = getToken(loadId, "dock");
+  if (!token) return null;
+  return `${window.location.origin}/dock/${encodeURIComponent(loadId)}#t=${token}`;
+}
+
+/**
+ * Read #t=<token> from the address bar, keep it for this load, then strip the fragment.
+ * Safe to call more than once: after the first call the fragment is gone.
+ */
+export function ingestDockInvite(loadId: string): void {
+  const m = window.location.hash.match(/(?:^#|&)t=([0-9a-fA-F]{16,128})/);
+  if (!m) return;
+  setTokens(loadId, { dock: m[1].toLowerCase() });
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+}
+
+/* ---------- errors ---------- */
+
+const CODE_MESSAGES: Record<string, string> = {
+  TOKEN_REQUIRED:
+    "This device has no access for that step. Open the invite link for this load on this device.",
+  TOKEN_INVALID:
+    "This device's access is not valid for that step. Ask whoever created the load for a fresh invite link.",
+  DOCK_HASH_MISSING: "The dock has not registered its release key yet.",
+  DEMO_TOOLS_DISABLED: "Test tools are switched off on this server.",
+  RATE_LIMITED: "Too many loads were created from this network in the last hour. Try again later.",
+};
+
+export class NetoApiError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+  constructor(message: string, status: number, code: string | null) {
+    super(message);
+    this.name = "NetoApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+interface PostOptions {
+  /** Send the stored token for this load and role as X-Neto-Token. */
+  auth?: { loadId: string; role: TokenRole };
+}
+
+async function postJson<T>(url: string, body?: unknown, opts: PostOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (opts.auth) {
+    const token = getToken(opts.auth.loadId, opts.auth.role);
+    if (token) headers["X-Neto-Token"] = token;
+  }
   const res = await fetch(`${API_BASE}${url}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: body ? JSON.stringify(body) : "{}",
   });
   const text = await res.text();
@@ -25,11 +105,13 @@ async function postJson<T>(url: string, body?: unknown): Promise<T> {
     // non-json proxy error
   }
   if (!res.ok) {
-    throw new Error(
-      typeof data.error === "string"
+    const code = typeof data.code === "string" ? data.code : null;
+    const message =
+      (code && CODE_MESSAGES[code]) ||
+      (typeof data.error === "string"
         ? data.error
-        : `API request failed (${res.status}) — verify the Neto server is running on port 4000`
-    );
+        : `API request failed (${res.status}). Check that the Neto server is running.`);
+    throw new NetoApiError(message, res.status, code);
   }
   return data as T;
 }
@@ -40,6 +122,8 @@ async function getJson<T>(url: string): Promise<T> {
   if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : `Request failed (${res.status})`);
   return data as T;
 }
+
+type LoadResponse = { load: LoadRecord; state: SystemSnapshot };
 
 export const netoApi = {
   getFmcsa: (dot: string) => getJson<FmcsaRecord>(`/api/fmcsa/${encodeURIComponent(dot.trim())}`),
@@ -75,19 +159,20 @@ export const netoApi = {
     if (!res.ok) throw new Error(data.error ?? `Verification failed (${res.status})`);
     return data as VerifiedOnChainPodCell;
   },
-  /** paymentHash is H = SHA256(R) from the dock's device. The server never receives R here. */
-  dispatchLoad: (id: string, paymentHash: string) =>
-    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/dispatch`, {
-      paymentHash,
-    }),
+  /** Dock device registers only H = SHA256(R). Dock token. */
+  dockHash: (id: string, paymentHash: string) =>
+    postJson<LoadResponse>(`/api/loads/${id}/dock-hash`, { paymentHash }, { auth: { loadId: id, role: "dock" } }),
+  /** Owner token. Locks escrow to the hash the dock registered. */
+  dispatchLoad: (id: string) =>
+    postJson<LoadResponse>(`/api/loads/${id}/dispatch`, {}, { auth: { loadId: id, role: "owner" } }),
   carrierCheck: (id: string, dot: string) =>
-    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/carrier-check`, { dot }),
+    postJson<LoadResponse>(`/api/loads/${id}/carrier-check`, { dot }, { auth: { loadId: id, role: "dock" } }),
   simulateBrokerAttack: (id: string) =>
     postJson<{ rejected: true; error: string; state: SystemSnapshot }>(
       `/api/loads/${id}/attack-broker`
     ),
   arriveAtDock: (id: string) =>
-    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/arrive-dock`),
+    postJson<LoadResponse>(`/api/loads/${id}/arrive-dock`, undefined, { auth: { loadId: id, role: "dock" } }),
   /** The dock (or the driver who scanned its QR) presents R; Neto's hosted carrier node settles. */
   revealPod: (
     id: string,
@@ -104,11 +189,9 @@ export const netoApi = {
       preimage,
     }),
   rejectLoad: (id: string, rejection?: { reason?: string; inspectorName?: string }) =>
-    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/reject-load`, rejection),
-  resetLoad: (id: string) =>
-    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/reset`),
+    postJson<LoadResponse>(`/api/loads/${id}/reject-load`, rejection, { auth: { loadId: id, role: "dock" } }),
   rebalanceChannels: () => postJson<{ state: SystemSnapshot }>("/api/channels/rebalance"),
-  createLoad: (payload: {
+  createLoad: async (payload: {
     reference?: string;
     origin: string;
     destination: string;
@@ -123,12 +206,14 @@ export const netoApi = {
     brokerFeeBps: number;
     freeTimeSec?: number;
     detentionRateCkbPerTick?: number;
-    dispatchImmediately?: boolean;
-    paymentHash?: string;
     carrierAddress?: string;
     detentionFreeHours?: number;
     detentionRateCkbPerHour?: number;
-  }) => postJson<{ load: LoadRecord; state: SystemSnapshot }>("/api/loads", payload),
+  }) => {
+    const res = await postJson<LoadResponse & { tokens?: LoadTokens }>("/api/loads", payload);
+    if (res.tokens) setTokens(res.load.id, res.tokens);
+    return { load: res.load, state: res.state };
+  },
 };
 
 export function useNetoStream() {

@@ -161,6 +161,14 @@ export function ClaimPage({ snapshot, onSnapshot }: ClaimPageProps) {
               {busy ? "Settling on Fiber…" : `Get paid ${formatCkb(load.carrierNetCkb)}`}
             </Button>
           )}
+
+          {!settled && (
+            <p className="text-[12px] leading-relaxed text-[var(--text-muted)]">
+              Get paid settles on Neto's hosted carrier node, which acts for the carrier with one tap
+              and is custodial for that step. A carrier that runs its own fnn node can settle without
+              Neto.
+            </p>
+          )}
         </CardContent>
       </Card>
 

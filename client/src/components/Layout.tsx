@@ -28,13 +28,52 @@ interface LayoutProps {
 
 const APP_NAV = [
   { to: "/dispatch", label: "Shipments", icon: Package },
-  { to: "/live", label: "Active load", icon: Activity },
+  { to: "/live", label: "Load console", icon: Activity },
   { to: "/treasury", label: "Treasury", icon: Landmark },
   { to: "/receipts", label: "Receipts", icon: FileCheck2 },
   { to: "/money", label: "Money", icon: PiggyBank },
-  { to: "/security", label: "Security", icon: ShieldCheck },
-  { to: "/developers", label: "Developers", icon: Code2 },
 ];
+
+const SECONDARY_NAV = [
+  { to: "/integrations", label: "Integrations", icon: Code2 },
+  { to: "/trust-proof", label: "Trust proof", icon: ShieldCheck },
+];
+
+function SideLink({
+  item,
+  active,
+  secondary = false,
+}: {
+  item: (typeof APP_NAV)[number];
+  active: boolean;
+  secondary?: boolean;
+}) {
+  const Icon = item.icon;
+  return (
+    <Link
+      to={item.to}
+      className={cn(
+        "flex items-center gap-2.5 rounded-[6px] px-3 font-medium transition-colors",
+        secondary ? "py-1.5 text-[12px]" : "py-2 text-[13px]",
+        active
+          ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+          : secondary
+          ? "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+      )}
+    >
+      <Icon
+        className={cn(
+          "shrink-0",
+          secondary ? "h-3.5 w-3.5" : "h-4 w-4",
+          active ? "text-[var(--accent)]" : "text-[var(--text-muted)]"
+        )}
+        strokeWidth={1.75}
+      />
+      <span>{item.label}</span>
+    </Link>
+  );
+}
 
 export function Layout({ children, snapshot, connected, apiError, onRetry }: LayoutProps) {
   const { pathname } = useLocation();
@@ -42,7 +81,7 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
   const { theme, toggleTheme } = useTheme();
 
   const isLanding = pathname === "/";
-  const isPassView = pathname.startsWith("/loads/") || pathname.startsWith("/claim/");
+  const isPassView = pathname.startsWith("/dock/") || pathname.startsWith("/claim/");
   const isLive = snapshot?.engineMode === "LIVE_FIBER_TESTNET";
 
   const statusDotClass = !snapshot
@@ -94,7 +133,7 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
     </button>
   );
 
-  // Clean standalone shell for Landing (/) and Mobile Pass (/loads/:id)
+  // Clean standalone shell for Landing (/) and phone pages (/dock/:id, /claim/:id)
   if (isLanding || isPassView) {
     return (
       <div className="min-h-[100dvh] flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -123,7 +162,7 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
                   to="/live"
                   className="text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
                 >
-                  Active load
+                  Load console
                 </Link>
                 <Link
                   to="/treasury"
@@ -195,32 +234,17 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
           </Link>
         </div>
 
-        <nav className="flex-1 space-y-1 px-3 py-4" aria-label="Workspace navigation">
-          {APP_NAV.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.to;
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={cn(
-                  "flex items-center gap-2.5 rounded-[6px] px-3 py-2 text-[13px] font-medium transition-colors",
-                  active
-                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                )}
-              >
-                <Icon
-                  className={cn(
-                    "h-4 w-4 shrink-0",
-                    active ? "text-[var(--accent)]" : "text-[var(--text-muted)]"
-                  )}
-                  strokeWidth={1.75}
-                />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+        <nav className="flex flex-1 flex-col px-3 py-4" aria-label="Workspace navigation">
+          <div className="space-y-1">
+            {APP_NAV.map((item) => (
+              <SideLink key={item.to} item={item} active={pathname === item.to} />
+            ))}
+          </div>
+          <div className="mt-auto space-y-0.5 border-t border-[var(--border-subtle)] pt-3">
+            {SECONDARY_NAV.map((item) => (
+              <SideLink key={item.to} item={item} active={pathname === item.to} secondary />
+            ))}
+          </div>
         </nav>
 
         <div className="border-t border-[var(--border-subtle)] p-4 space-y-3">
@@ -278,9 +302,10 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
       {mobileMenuOpen && (
         <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-4 py-3 md:hidden">
           <nav className="flex flex-col gap-1" aria-label="Mobile workspace navigation">
-            {APP_NAV.map((item) => {
+            {[...APP_NAV, ...SECONDARY_NAV].map((item, i) => {
               const Icon = item.icon;
               const active = pathname === item.to;
+              const secondary = i >= APP_NAV.length;
               return (
                 <Link
                   key={item.to}
@@ -288,8 +313,11 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
                   onClick={() => setMobileMenuOpen(false)}
                   className={cn(
                     "flex items-center gap-2.5 rounded-[6px] px-3 py-2.5 text-[14px] font-medium",
+                    secondary && i === APP_NAV.length && "mt-2 border-t border-[var(--border-subtle)] pt-3.5",
                     active
                       ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                      : secondary
+                      ? "text-[var(--text-muted)]"
                       : "text-[var(--text-secondary)]"
                   )}
                 >

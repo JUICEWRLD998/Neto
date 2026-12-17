@@ -79,10 +79,12 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </Button>
-          <Button size="md" disabled={rebalancing} onClick={() => void handleRebalance()}>
-            <ArrowLeftRight className="h-4 w-4" />
-            {rebalancing ? "Rebalancing…" : "Rebalance channels"}
-          </Button>
+          {snapshot?.demoTools === true && (
+            <Button size="md" disabled={rebalancing} onClick={() => void handleRebalance()}>
+              <ArrowLeftRight className="h-4 w-4" />
+              {rebalancing ? "Rebalancing…" : "Rebalance channels"}
+            </Button>
+          )}
         </div>
       </div>
 

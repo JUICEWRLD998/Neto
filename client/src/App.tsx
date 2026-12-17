@@ -1,19 +1,24 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { Layout } from "@/components/Layout";
 import { useNetoStream } from "@/lib/api";
 import { ClaimPage } from "@/pages/ClaimPage";
-import { Developers } from "@/pages/Developers";
+import { DockPage } from "@/pages/DockPage";
+import { Integrations } from "@/pages/Integrations";
 import { DispatchBoard } from "@/pages/DispatchBoard";
 import { Documents } from "@/pages/Documents";
 import { Money } from "@/pages/Money";
 import { Passport } from "@/pages/Passport";
 import { Home } from "@/pages/Home";
 import { LiveConsole } from "@/pages/LiveConsole";
-import { LoadRoleView } from "@/pages/LoadRoleView";
 import { Receipts } from "@/pages/Receipts";
 import { Treasury } from "@/pages/Treasury";
 import NotFound from "@/pages/NotFound";
-import { SecurityProof } from "@/pages/SecurityProof";
+import { TrustProof } from "@/pages/TrustProof";
+
+function LoadRedirect() {
+  const { id = "" } = useParams();
+  return <Navigate to={`/live?load=${encodeURIComponent(id)}`} replace />;
+}
 
 export default function App() {
   const { snapshot, setSnapshot, connected, error, refresh } = useNetoStream();
@@ -38,9 +43,10 @@ export default function App() {
               />
             }
           />
+          <Route path="/loads/:id" element={<LoadRedirect />} />
           <Route
-            path="/loads/:id"
-            element={<LoadRoleView snapshot={snapshot} onSnapshot={setSnapshot} />}
+            path="/dock/:id"
+            element={<DockPage snapshot={snapshot} onSnapshot={setSnapshot} />}
           />
           <Route
             path="/treasury"
@@ -50,8 +56,13 @@ export default function App() {
           <Route path="/docs/:id" element={<Documents snapshot={snapshot} />} />
           <Route path="/money" element={<Money snapshot={snapshot} />} />
           <Route path="/passport/:dot" element={<Passport snapshot={snapshot} />} />
-          <Route path="/developers" element={<Developers />} />
-          <Route path="/security" element={<SecurityProof snapshot={snapshot} onSnapshot={setSnapshot} />} />
+          <Route path="/integrations" element={<Integrations />} />
+          <Route path="/developers" element={<Navigate to="/integrations" replace />} />
+          <Route
+            path="/trust-proof"
+            element={<TrustProof snapshot={snapshot} onSnapshot={setSnapshot} />}
+          />
+          <Route path="/security" element={<Navigate to="/trust-proof" replace />} />
           <Route path="*" element={<NotFound />} />
           <Route
             path="/claim/:id"

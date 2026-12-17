@@ -87,6 +87,8 @@ interface Endpoint {
   method: "GET" | "POST" | "DELETE";
   path: string;
   summary: string;
+  /** Which access token the route needs, if any. */
+  auth?: string;
   body?: string;
   curl: string;
   response: string;
@@ -109,7 +111,7 @@ const ENDPOINTS: Endpoint[] = [
     method: "POST",
     path: "/api/loads",
     summary:
-      "Create a load. With dispatchImmediately, you must also send paymentHash: H = SHA256(R) generated on the dock's device. The server never sees R.",
+      "Create a load. It starts as a draft that waits for the dock to register its release hash. The response carries the load's two access tokens (owner and dock) once; the server keeps only their hashes. With dispatchImmediately, you must also send paymentHash: H = SHA256(R) generated on the dock's device. The server never sees R.",
     body: `{
   "shipperName": "<shipper legal name>",
   "brokerName": "<your brokerage>",
@@ -129,37 +131,61 @@ const ENDPOINTS: Endpoint[] = [
     curl: `curl -X POST $NETO/api/loads \\
   -H "Content-Type: application/json" \\
   -d @load.json`,
-    response: LOAD_SNIPPET,
+    response: `{
+  "load": { "id": "1042", "status": "DRAFT", "dockHash": null },
+  "state": { "…": "full system snapshot" },
+  "tokens": { "owner": "9a41…", "dock": "c07e…" }
+}`,
+  },
+  {
+    id: "dock-hash",
+    method: "POST",
+    path: "/api/loads/:id/dock-hash",
+    auth: "Dock token",
+    summary:
+      "The receiving dock registers H = SHA256(R) from its own device. Only while the load is a draft; calling again replaces the hash. R stays on the dock's device.",
+    body: `{ "paymentHash": "0x9f2c…e1" }`,
+    curl: `curl -X POST $NETO/api/loads/1042/dock-hash \\
+  -H "Content-Type: application/json" \\
+  -H "X-Neto-Token: $DOCK_TOKEN" \\
+  -d '{"paymentHash":"0x9f2c…e1"}'`,
+    response: `{ "load": { "id": "1042", "dockHash": "0x9f2c…e1", "dockHashSource": "dock-device" }, "state": { "…": "snapshot" } }`,
   },
   {
     id: "dispatch",
     method: "POST",
     path: "/api/loads/:id/dispatch",
+    auth: "Owner token",
     summary:
-      "Lock the shipper payment in escrow across the broker hop. Returns 409 with shortfall details if channel liquidity is too low.",
-    body: `{ "paymentHash": "0x9f2c…e1" }`,
+      "Lock the shipper payment in escrow across the broker hop, using the hash the dock registered. A dispatching system that gets H from the dock elsewhere can send it as paymentHash instead. Returns 409 DOCK_HASH_MISSING when no hash is known, and 409 with shortfall details if channel liquidity is too low.",
+    body: `{ "paymentHash": "0x9f2c…e1" }  // optional if the dock already registered one`,
     curl: `curl -X POST $NETO/api/loads/1042/dispatch \\
   -H "Content-Type: application/json" \\
-  -d '{"paymentHash":"0x9f2c…e1"}'`,
+  -H "X-Neto-Token: $OWNER_TOKEN" \\
+  -d '{}'`,
     response: LOAD_SNIPPET,
   },
   {
     id: "arrive",
     method: "POST",
     path: "/api/loads/:id/arrive-dock",
+    auth: "Dock token",
     summary: "Mark the truck as arrived. Starts the free-time clock; detention accrues after it.",
-    curl: `curl -X POST $NETO/api/loads/1042/arrive-dock`,
+    curl: `curl -X POST $NETO/api/loads/1042/arrive-dock \\
+  -H "X-Neto-Token: $DOCK_TOKEN"`,
     response: `{ "load": { "id": "1042", "status": "AT_DOCK" }, "state": { "…": "snapshot" } }`,
   },
   {
     id: "carrier-check",
     method: "POST",
     path: "/api/loads/:id/carrier-check",
+    auth: "Dock token",
     summary:
       "Door check: compare the DOT number on the truck against the payee on the load, plus FMCSA authority. A mismatch blocks release.",
     body: `{ "dot": "1234567" }`,
     curl: `curl -X POST $NETO/api/loads/1042/carrier-check \\
   -H "Content-Type: application/json" \\
+  -H "X-Neto-Token: $DOCK_TOKEN" \\
   -d '{"dot":"1234567"}'`,
     response: `{
   "load": {
@@ -174,7 +200,7 @@ const ENDPOINTS: Endpoint[] = [
     method: "POST",
     path: "/api/loads/:id/reveal-pod",
     summary:
-      "The dock presents R. The server checks SHA256(R) equals H, then Neto's hosted carrier node settles and writes the on-chain receipt.",
+      "The dock presents R. No token is needed: R itself is the capability. The server checks SHA256(R) equals H, then Neto's hosted carrier node settles for the carrier and writes the on-chain receipt.",
     body: `{
   "preimage": "0x…64 hex chars",
   "sealNumber": "SL-88213",
@@ -192,7 +218,7 @@ const ENDPOINTS: Endpoint[] = [
     method: "POST",
     path: "/api/loads/:id/settled-own-node",
     summary:
-      "For carriers running their own Fiber node: they settled on their node already. Neto verifies R and records the receipt once the shipper payment shows Success.",
+      "For carriers running their own Fiber node: they settled on their node already, without Neto. Neto verifies R and records the receipt once the shipper payment shows Success. No token is needed.",
     body: `{ "preimage": "0x…64 hex chars" }`,
     curl: `curl -X POST $NETO/api/loads/1042/settled-own-node \\
   -H "Content-Type: application/json" \\
@@ -203,11 +229,13 @@ const ENDPOINTS: Endpoint[] = [
     id: "reject-load",
     method: "POST",
     path: "/api/loads/:id/reject-load",
+    auth: "Dock token",
     summary:
       "Reject a damaged load at the dock. Payment is cancelled and returns to the shipper; detention already earned stays paid.",
     body: `{ "reason": "Pallets crushed", "inspectorName": "J. Alvarez" }`,
     curl: `curl -X POST $NETO/api/loads/1042/reject-load \\
   -H "Content-Type: application/json" \\
+  -H "X-Neto-Token: $DOCK_TOKEN" \\
   -d '{"reason":"Pallets crushed","inspectorName":"J. Alvarez"}'`,
     response: `{ "load": { "id": "1042", "status": "CANCELLED" }, "state": { "…": "snapshot" } }`,
   },
@@ -568,17 +596,17 @@ function WebhookManager() {
 
 /* ---------- page ---------- */
 
-export function Developers() {
+export function Integrations() {
   return (
     <div className="mx-auto max-w-[1160px] space-y-8 px-4 py-8 sm:px-8">
       <div>
         <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
-          Developers
+          Integrations
         </h1>
         <p className="mt-1 max-w-2xl text-[14px] text-[var(--text-secondary)]">
-          Integrate Neto into a TMS or broker portal. JSON over HTTPS, no API keys on the testnet
-          build. Examples use <code className="font-mono text-[13px]">$NETO</code> for your API
-          base URL.
+          Connect a TMS or broker portal to Neto. JSON over HTTPS, with one access token per role
+          on each load. Examples use <code className="font-mono text-[13px]">$NETO</code> for your
+          API base URL.
         </p>
       </div>
 
@@ -587,6 +615,7 @@ export function Developers() {
           <ul className="sticky top-6 space-y-0.5 text-[13px]">
             {[
               ["trust", "Trust model"],
+              ["access", "Access tokens"],
               ...ENDPOINTS.map((e) => [e.id, `${e.method} ${e.path.replace("/api", "")}`]),
               ["webhooks", "Webhooks"],
               ["webhook-manager", "Webhook manager"],
@@ -612,13 +641,41 @@ export function Developers() {
               <ol className="list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
                 <li>The dock generates a secret release key R on its own device.</li>
                 <li>The server only ever sees H = SHA256(R), and the payment locks to H.</li>
-                <li>Funds sit in Fiber channel HTLCs. Neto and the broker hold nothing.</li>
+                <li>
+                  Funds sit in Fiber channel HTLCs. The broker relays the payment and never holds it
+                  in transit, yet its fee is paid in the same payment.
+                </li>
                 <li>The carrier is paid only when the dock reveals R at delivery.</li>
+                <li>
+                  Custody: Neto's hosted carrier node settles for the carrier with one tap and is
+                  custodial for that step. A carrier that runs its own fnn node can settle without
+                  Neto and then call <code className="font-mono text-[12px]">settled-own-node</code>.
+                </li>
                 <li>
                   The receipt on CKB stores R and H, so anyone can re-check SHA256(R) == H without
                   trusting Neto.
                 </li>
               </ol>
+            </CardContent>
+          </Card>
+
+          <Card id="access">
+            <CardHeader>
+              <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">Access tokens</h2>
+            </CardHeader>
+            <CardContent className="space-y-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+              <p>
+                Creating a load returns two random tokens once: <code className="font-mono text-[12px]">owner</code>{" "}
+                (lock escrow) and <code className="font-mono text-[12px]">dock</code> (register the
+                release hash, confirm arrival, check the carrier, reject cargo). Send one as{" "}
+                <code className="font-mono text-[12px]">X-Neto-Token</code>. The server keeps only a
+                hash of each, so a lost token cannot be shown again.
+              </p>
+              <p>
+                A missing token returns 401 TOKEN_REQUIRED. A wrong token or wrong role returns 403
+                TOKEN_INVALID. Releasing payment needs no token, because only the holder of R can do
+                it. Reading state, receipts and passports is public.
+              </p>
             </CardContent>
           </Card>
 
@@ -629,6 +686,7 @@ export function Developers() {
                 <code className="break-all font-mono text-[13px] font-medium text-[var(--text-primary)]">
                   {e.path}
                 </code>
+                {e.auth && <Badge variant="neutral">{e.auth}</Badge>}
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">

@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
 import type { SystemSnapshot } from "@/types";
 
-interface SecurityProofProps {
+interface TrustProofProps {
   snapshot: SystemSnapshot | null;
   onSnapshot: (s: SystemSnapshot) => void;
 }
@@ -22,8 +22,13 @@ interface AttackResult {
 
 const HELD = ["LOCKED", "AT_DOCK", "DETENTION"];
 
-export function SecurityProof({ snapshot, onSnapshot }: SecurityProofProps) {
+export function TrustProof({ snapshot, onSnapshot }: TrustProofProps) {
   const held = (snapshot?.loads ?? []).filter((l) => HELD.includes(l.status));
+  // Results the server already recorded on loads, readable without running anything.
+  const recorded = (snapshot?.loads ?? []).filter(
+    (l) => l.brokerAttackAttempts > 0 && !!l.lastAttackError
+  );
+  const toolsOn = snapshot?.demoTools === true;
   const [selected, setSelected] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,11 +67,11 @@ export function SecurityProof({ snapshot, onSnapshot }: SecurityProofProps) {
   return (
     <div className="mx-auto max-w-[860px] space-y-6 px-4 py-8 sm:px-8">
       <div>
-        <h1 className="text-2xl text-[var(--text-primary)]">Security proof</h1>
+        <h1 className="text-2xl text-[var(--text-primary)]">Trust proof</h1>
         <p className="mt-1 text-[14px] leading-relaxed text-[var(--text-secondary)]">
-          Try to steal a held payment. The broker&apos;s own Fiber node attempts to claim the carrier&apos;s
-          hold invoice with a forged release key, and the network refuses. This changes nothing about the
-          load: it stays held until the dock releases it.
+          Evidence that the broker cannot take a held payment. The broker&apos;s own Fiber node tries to
+          claim the carrier&apos;s hold invoice with a forged release key, and the network refuses. The load
+          stays held until the dock releases it.
         </p>
       </div>
 
@@ -98,11 +103,17 @@ export function SecurityProof({ snapshot, onSnapshot }: SecurityProofProps) {
                   ))}
                 </select>
               </label>
-              <Button onClick={run} disabled={busy}>
+              <Button onClick={run} disabled={busy || !toolsOn}>
                 <ShieldCheck className="h-4 w-4" />
                 {busy ? "Testing…" : "Attempt the theft"}
               </Button>
             </div>
+          )}
+
+          {snapshot && !toolsOn && (
+            <p className="text-[13px] text-[var(--text-secondary)]">
+              Live attack tests are switched off on this server.
+            </p>
           )}
 
           {error && (
@@ -158,12 +169,44 @@ export function SecurityProof({ snapshot, onSnapshot }: SecurityProofProps) {
 
       <Card>
         <CardHeader>
+          <h2 className="text-[15px] text-[var(--text-primary)]">Recorded results</h2>
+        </CardHeader>
+        <CardContent>
+          {recorded.length === 0 ? (
+            <p className="text-[14px] text-[var(--text-secondary)]">
+              No broker claim has been recorded on this server yet.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {recorded.map((l) => (
+                <li key={l.id} className="space-y-1.5 py-3 first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="settled">Blocked</Badge>
+                    <span className="text-[13px] text-[var(--text-primary)]">
+                      Load #{l.id}, {l.origin} to {l.destination}
+                    </span>
+                    <span className="text-[12px] text-[var(--text-muted)] tabular-nums">
+                      {l.brokerAttackAttempts} {l.brokerAttackAttempts === 1 ? "attempt" : "attempts"}
+                    </span>
+                  </div>
+                  <code className="block break-words font-mono text-[12px] text-[var(--text-secondary)]">
+                    {l.lastAttackError}
+                  </code>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <h2 className="text-[15px] text-[var(--text-primary)]">Why it holds</h2>
         </CardHeader>
         <CardContent className="space-y-2 text-[14px] leading-relaxed text-[var(--text-secondary)]">
           <p>
             The payment hash H is locked into every hop. Only the key R that hashes to H can claim it, and R is
-            created in the dock&apos;s browser. The server sees H and never R until the dock releases it.
+            created on the dock&apos;s own device. The server sees H and never R until the dock releases it.
           </p>
           <p>
             The broker relays the payment but cannot claim it: a forged key does not hash to H, so Fiber
