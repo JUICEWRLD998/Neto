@@ -3,11 +3,16 @@
  * Remove leftover test loads from the Neto SQLite database.
  *
  * Removes loads that never produced a receipt: DRAFT and CANCELLED loads, plus any load ids passed with
- * --also. Settled loads and their receipts are never touched. The database is copied to a .bak file first.
+ * --also. Settled loads are kept unless --dedupe-settled is passed. The database is copied to a .bak file first.
  *
  *   node scripts/db-prune-test-loads.mjs                      dry run, prints what would go
  *   node scripts/db-prune-test-loads.mjs --apply              backs up, then deletes
  *   node scripts/db-prune-test-loads.mjs --apply --also NT-4127
+ *   node scripts/db-prune-test-loads.mjs --apply --dedupe-settled
+ *
+ * --dedupe-settled also keeps only the newest settled load per lane (origin, destination, carrier net and
+ * settled-via), so repeated test runs do not fill the ledger. Their receipts stay on CKB and in evidence/.
+ * Load NT-4091, the P0 evidence load, is always kept.
  *
  * Stop the API first: it keeps the database open.
  */
@@ -19,6 +24,7 @@ const args = process.argv.slice(2);
 const apply = args.includes("--apply");
 const alsoIdx = args.indexOf("--also");
 const also = new Set(alsoIdx >= 0 ? args.slice(alsoIdx + 1).filter((a) => !a.startsWith("--")) : []);
+const dedupe = args.includes("--dedupe-settled");
 const dbFlag = args.indexOf("--db");
 const dbPath = path.resolve(dbFlag >= 0 ? args[dbFlag + 1] : "server/data/neto.db");
 
@@ -31,6 +37,7 @@ const db = new DatabaseSync(dbPath);
 const rows = db.prepare("SELECT id, payload FROM loads").all();
 const doomed = [];
 const kept = { settled: 0, other: 0 };
+const settled = [];
 
 for (const r of rows) {
   const p = JSON.parse(r.payload);
@@ -38,12 +45,27 @@ for (const r of rows) {
   const receiptRow = db.prepare("SELECT 1 FROM receipts WHERE load_id = ?").get(r.id);
   if (hasReceipt || receiptRow) {
     kept.settled++;
+    settled.push({ id: r.id, p });
     continue;
   }
   if (p.status === "DRAFT" || p.status === "CANCELLED" || also.has(r.id)) {
     doomed.push({ id: r.id, status: p.status });
   } else {
     kept.other++;
+  }
+}
+
+if (dedupe) {
+  const newest = new Map();
+  for (const { id, p } of settled) {
+    const lane = [p.origin, p.destination, p.carrierNetCkb, p.settledVia ?? ""].join("|");
+    const cur = newest.get(lane);
+    if (!cur || String(p.updatedAt) > String(cur.p.updatedAt)) newest.set(lane, { id, p });
+  }
+  const keep = new Set([...newest.values()].map((v) => v.id));
+  keep.add("NT-4091");
+  for (const { id } of settled) {
+    if (!keep.has(id)) doomed.push({ id, status: "SETTLED_DUPLICATE", receipts: true });
   }
 }
 
@@ -67,9 +89,11 @@ try {
   const delLoad = db.prepare("DELETE FROM loads WHERE id = ?");
   const delEvents = db.prepare("DELETE FROM load_events WHERE load_id = ?");
   const delTicks = db.prepare("DELETE FROM detention_ticks WHERE load_id = ?");
+  const delReceipts = db.prepare("DELETE FROM receipts WHERE load_id = ?");
   for (const d of doomed) {
     delEvents.run(d.id);
     delTicks.run(d.id);
+    if (d.receipts) delReceipts.run(d.id);
     delLoad.run(d.id);
   }
   db.exec("COMMIT");
