@@ -44,7 +44,54 @@ export class NetoDatabase {
         payload TEXT NOT NULL,
         settled_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS webhooks (
+        id TEXT PRIMARY KEY,
+        url TEXT NOT NULL,
+        secret TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        last_status INTEGER,
+        last_delivery_at TEXT
+      );
     `);
+  }
+
+  addWebhook(w: { id: string; url: string; secret: string; createdAt: string }) {
+    this.db
+      .prepare(`INSERT INTO webhooks (id, url, secret, created_at) VALUES (?, ?, ?, ?)`)
+      .run(w.id, w.url, w.secret, w.createdAt);
+  }
+
+  listWebhooksWithSecret(): Array<{
+    id: string;
+    url: string;
+    secret: string;
+    createdAt: string;
+    lastStatus: number | null;
+    lastDeliveryAt: string | null;
+  }> {
+    const rows = this.db
+      .prepare(`SELECT * FROM webhooks ORDER BY created_at ASC`)
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: r.id as string,
+      url: r.url as string,
+      secret: r.secret as string,
+      createdAt: r.created_at as string,
+      lastStatus: (r.last_status as number | null) ?? null,
+      lastDeliveryAt: (r.last_delivery_at as string | null) ?? null,
+    }));
+  }
+
+  deleteWebhook(id: string): boolean {
+    const res = this.db.prepare(`DELETE FROM webhooks WHERE id = ?`).run(id);
+    return Number(res.changes) > 0;
+  }
+
+  recordWebhookDelivery(id: string, status: number, at: string) {
+    this.db
+      .prepare(`UPDATE webhooks SET last_status = ?, last_delivery_at = ? WHERE id = ?`)
+      .run(status, at, id);
   }
 
   saveLoad(load: LoadRecord) {
