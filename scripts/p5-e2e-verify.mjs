@@ -7,15 +7,20 @@
  *  3. Failure Mode 3 (Insufficient Channel Liquidity -> HTTP 409 with exact shortfall CKB & zero state corruption)
  *  4. Live Treasury & Off-Chain Channel Rebalance
  *
- * Needs the API started with NETO_DEMO_TOOLS=1: attack-broker and rebalance are test tools that are off by default.
+ * Needs the API started with NETO_DEMO_TOOLS=1: attack-broker and rebalance are test tools that are off by default,
+ * and Scenarios A to F run in "pool" mode (Neto's test nodes pay), which is also a test path.
  * Scenario F settles a load in nUSD, the test stablecoin issued on Pudge (needs the three nUSD channels open).
- * Creates 6 loads in total (the API allows 20 per IP per hour; override with NETO_MAX_LOADS_PER_HOUR).
+ * Scenario G funds a load from a SEPARATE throwaway wallet with a real on-chain deposit, checks the carrier address is
+ * paid on chain after settle, and checks a funded draft is refunded on cancel. Before the first run:
+ *   node scripts/make-test-wallet.mjs --fund 600
+ * Creates 8 loads in total (the API allows 20 per IP per hour; override with NETO_MAX_LOADS_PER_HOUR).
  *
  * Writes verified evidence to evidence/p5-e2e-proof.json.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { ccc } from "@ckb-ccc/core";
 
 const API = process.env.NETO_API_URL ?? "http://127.0.0.1:4000";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,7 +57,7 @@ const proof = {
 const health = await req("GET", "/api/health");
 assert(health.ok && health.data.engineMode === "LIVE_FIBER_TESTNET", `Expected LIVE_FIBER_TESTNET, got ${JSON.stringify(health.data)}`);
 console.log("[0/4] Health OK:", health.data.engineMode, `(${health.data.nodes.length} live fnn v0.10.1 nodes)`);
-console.log("NOTE: this suite uses test tools (attack-broker, rebalance). The API must run with NETO_DEMO_TOOLS=1.");
+console.log("NOTE: this suite uses test tools (attack-broker, rebalance, pool funding). The API must run with NETO_DEMO_TOOLS=1.");
 assert(health.data.demoTools === true, "The API has test tools disabled. Restart it with NETO_DEMO_TOOLS=1 and run the suite again.");
 
 // Cleanly settle/rebalance any leftover active holds before running clean suite
@@ -62,7 +67,9 @@ await req("POST", "/api/channels/rebalance", {});
 const keyA = dockKey();
 
 // Test parties: labelled as tests, with a USDOT number no real carrier holds.
+// Scenarios A to F use the pool path, so they need no deposit. Scenario G overrides this with "wallet".
 const PARTIES = {
+  fundingMode: "pool",
   shipperName: "E2E test shipper",
   brokerName: "Neto testnet broker node",
   carrierName: "E2E test carrier",
@@ -423,6 +430,152 @@ proof.scenarios.nusdStablecoinSettlement = {
   cellAsset: verifiedF.payload.asset,
   sha256Valid: verifiedF.sha256Valid,
   dockKeyMadeByClient: true,
+};
+
+// 7. Scenario G: wallet funding with a real deposit from a separate wallet, then payout on settle and refund on cancel.
+const ROOT = path.resolve(import.meta.dirname, "..");
+const userKeyFile = path.join(ROOT, ".neto-nodes", "user-wallet", "raw-privkey.hex");
+assert(fs.existsSync(userKeyFile), "No user test wallet. Run: node scripts/make-test-wallet.mjs --fund 600");
+const chain = new ccc.ClientPublicTestnet();
+const user = new ccc.SignerCkbPrivateKey(chain, `0x${fs.readFileSync(userKeyFile, "utf8").trim().replace(/^0x/, "")}`);
+const userAddress = await user.getRecommendedAddress();
+const deposit = health.data.deposit;
+assert(deposit?.address, "The API reports no deposit address (health.deposit is null)");
+assert(userAddress !== deposit.address, "The user wallet must be a different wallet from the deposit wallet");
+
+// A carrier address nobody has used: its balance starts at zero, so the payout is the whole balance.
+const freshCarrier = new ccc.SignerCkbPrivateKey(chain, `0x${crypto.randomBytes(32).toString("hex")}`);
+const carrierAddress = await freshCarrier.getRecommendedAddress();
+const carrierLock = (await ccc.Address.fromString(carrierAddress, chain)).script;
+const balanceOf = (lock) => chain.getBalance([lock]);
+
+/** The user wallet pays the deposit address on chain, as a connected wallet would. */
+async function sendDeposit(ckb) {
+  const to = (await ccc.Address.fromString(deposit.address, chain)).script;
+  const tx = ccc.Transaction.from({ outputs: [{ lock: to, capacity: ccc.fixedPointFrom(String(ckb)) }], outputsData: ["0x"] });
+  await tx.completeInputsByCapacity(user);
+  await tx.completeFeeBy(user, 1500);
+  const txHash = await user.sendTransaction(tx);
+  const done = await chain.waitTransaction(txHash, 0, 120_000);
+  assert(done?.status === "committed", `Deposit ${txHash} did not commit: ${done?.status}`);
+  return txHash;
+}
+
+/** Posts the deposit hash until the server has verified it (202 means not in a block yet from its side). */
+async function verifyDeposit(loadId, ownerToken, txHash) {
+  for (let i = 0; i < 10; i++) {
+    const r = await req("POST", `/api/loads/${loadId}/funding`, { txHash }, ownerToken);
+    if (r.status === 200) return r.data.load;
+    assert(r.status === 202, `Funding verify failed: ${r.status} ${JSON.stringify(r.data)}`);
+  }
+  throw new Error("Deposit still pending after 10 tries");
+}
+
+async function waitForState(loadId, ready, what) {
+  for (let i = 0; i < 40; i++) {
+    const l = (await req("GET", "/api/state")).data.loads.find((x) => x.id === loadId);
+    if (ready(l)) return l;
+    await sleep(3000);
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+
+const userBefore = await balanceOf((await user.getRecommendedAddressObj()).script);
+const G_PARTIES = { ...PARTIES, fundingMode: "wallet" };
+const draftG = await req("POST", "/api/loads", {
+  ...G_PARTIES,
+  origin: "Denver, CO",
+  destination: "Salt Lake City, UT",
+  equipment: "53' Dry Van",
+  carrierNetCkb: 100,
+  brokerFeeBps: 600,
+  freeTimeSec: 3,
+  detentionRateCkbPerTick: 0.5,
+  carrierAddress,
+});
+assert(draftG.ok && draftG.data.load.fundingMode === "wallet", `Create wallet draft failed: ${JSON.stringify(draftG.data)}`);
+const loadG = draftG.data.load;
+const tokensG = draftG.data.tokens;
+assert(loadG.fundingRequiredCkb === 107, `Expected 107 CKB to fund (106 total, rounded up, +1), got ${loadG.fundingRequiredCkb}`);
+
+// The gate: no deposit, no lock.
+const dockG = dockKey();
+await req("POST", `/api/loads/${loadG.id}/dock-hash`, { paymentHash: dockG.paymentHash }, tokensG.dock);
+const unfunded = await req("POST", `/api/loads/${loadG.id}/dispatch`, {}, tokensG.owner);
+assert(unfunded.status === 409 && unfunded.data.code === "FUNDING_REQUIRED", `Expected 409 FUNDING_REQUIRED, got ${unfunded.status}`);
+
+const depositTxG = await sendDeposit(loadG.fundingRequiredCkb);
+const fundedG = await verifyDeposit(loadG.id, tokensG.owner, depositTxG);
+assert(fundedG.funding.status === "verified" && fundedG.funding.funderAddress === userAddress, `Funder is not the user wallet: ${JSON.stringify(fundedG.funding)}`);
+const reuse = await req("POST", `/api/loads/${loadG.id}/funding`, { txHash: depositTxG }, tokensG.owner);
+assert(reuse.status === 409, `Expected the same deposit refused a second time, got ${reuse.status}`);
+console.log(`[7/7] Scenario G funded #${loadG.id} with a real deposit: ${depositTxG}`);
+
+const lockedG = await req("POST", `/api/loads/${loadG.id}/dispatch`, {}, tokensG.owner);
+assert(lockedG.ok && lockedG.data.load.status === "LOCKED", `Wallet load dispatch failed: ${JSON.stringify(lockedG.data)}`);
+const arriveG = await req("POST", `/api/loads/${loadG.id}/arrive-dock`, {}, tokensG.dock);
+assert(arriveG.ok, "Wallet load: arrive failed");
+console.log("      Checked in at dock; waiting 7.5s for live detention ticks...");
+await sleep(7500);
+const carrierCheckG = await req("POST", `/api/loads/${loadG.id}/carrier-check`, { dot: "DOT-99000001" }, tokensG.dock);
+assert(carrierCheckG.ok && carrierCheckG.data.load.carrierCheck.match === true, "Wallet load: expected carrier match");
+const settledG = await req("POST", `/api/loads/${loadG.id}/reveal-pod`, { preimage: dockG.preimage, sealNumber: "SL-DEN-310", reeferTempF: "Dry Spec OK", inspectorName: "K. Moore · Gate 1" });
+assert(settledG.ok && settledG.data.load.status === "SETTLED", `Wallet load settle failed: ${JSON.stringify(settledG.data)}`);
+const detentionG = settledG.data.load.detentionTotalCkb;
+assert(detentionG > 0, "Expected some detention on the wallet load");
+
+// The payout runs in the background after the receipt cell is in a block.
+const paidG = await waitForState(loadG.id, (l) => l?.funding?.payoutTx || l?.funding?.status === "payout_failed", "the payout transaction");
+assert(paidG.funding.status === "paid_out", `Payout did not go out: ${paidG.funding.status}; events: ${paidG.events.slice(-2).map((e) => e.title).join(" | ")}`);
+const payoutDone = await chain.waitTransaction(paidG.funding.payoutTx, 0, 180_000);
+assert(payoutDone?.status === "committed", `Payout tx did not commit: ${payoutDone?.status}`);
+const expectedPayout = ccc.fixedPointFrom(String(Number((100 + detentionG).toFixed(2))));
+const carrierBalance = await balanceOf(carrierLock);
+assert(carrierBalance === expectedPayout, `Carrier address holds ${ccc.fixedPointToString(carrierBalance)} CKB, expected ${ccc.fixedPointToString(expectedPayout)} (100 carrier net + ${detentionG} detention)`);
+console.log(`      Payout ${paidG.funding.payoutTx} committed: carrier address now holds ${ccc.fixedPointToString(carrierBalance)} CKB (100 + ${detentionG} detention)`);
+
+// Refund path: a funded draft that is cancelled goes back to the address that paid.
+const draftR = await req("POST", "/api/loads", {
+  ...G_PARTIES,
+  origin: "Reno, NV",
+  destination: "Boise, ID",
+  equipment: "53' Dry Van",
+  carrierNetCkb: 100,
+  brokerFeeBps: 600,
+  carrierAddress,
+});
+assert(draftR.ok, `Create refund draft failed: ${JSON.stringify(draftR.data)}`);
+const depositTxR = await sendDeposit(draftR.data.load.fundingRequiredCkb);
+await verifyDeposit(draftR.data.load.id, draftR.data.tokens.owner, depositTxR);
+const cancelR = await req("POST", `/api/loads/${draftR.data.load.id}/cancel`, {}, draftR.data.tokens.owner);
+assert(cancelR.ok && cancelR.data.load.status === "CANCELLED", `Cancel failed: ${JSON.stringify(cancelR.data)}`);
+const refundedR = await waitForState(draftR.data.load.id, (l) => l?.funding?.refundTx || l?.funding?.status === "refund_failed", "the refund transaction");
+assert(refundedR.funding.status === "refunded", `Refund did not go out: ${refundedR.funding.status}`);
+const refundDone = await chain.waitTransaction(refundedR.funding.refundTx, 0, 180_000);
+assert(refundDone?.status === "committed", `Refund tx did not commit: ${refundDone?.status}`);
+const userLock = (await user.getRecommendedAddressObj()).script;
+const refundTx = await chain.getTransaction(refundedR.funding.refundTx);
+const refundOut = refundTx.transaction.outputs.find((o) => o.lock.eq(userLock));
+const expectedRefund = ccc.fixedPointFrom(String(draftR.data.load.fundingRequiredCkb)) - 100_000n; // deposit minus the 0.001 CKB fee reserve
+assert(refundOut && refundOut.capacity === expectedRefund, `Refund output is ${refundOut && ccc.fixedPointToString(refundOut.capacity)} CKB, expected ${ccc.fixedPointToString(expectedRefund)}`);
+console.log(`      Cancelled funded draft #${draftR.data.load.id}: refund ${refundedR.funding.refundTx} committed, ${ccc.fixedPointToString(refundOut.capacity)} CKB back to the paying address`);
+
+proof.scenarios.walletFundedPayoutAndRefund = {
+  loadId: loadG.id,
+  fundingRequiredCkb: loadG.fundingRequiredCkb,
+  depositTx: depositTxG,
+  lockRefusedWithoutDeposit: unfunded.data.code,
+  depositReuseRefusedHttpStatus: reuse.status,
+  funderIsUserWallet: true,
+  payoutTx: paidG.funding.payoutTx,
+  carrierNetCkb: 100,
+  detentionTotalCkb: detentionG,
+  carrierAddressBalanceCkb: ccc.fixedPointToString(carrierBalance),
+  refundLoadId: draftR.data.load.id,
+  refundDepositTx: depositTxR,
+  refundTx: refundedR.funding.refundTx,
+  refundOutputCkb: ccc.fixedPointToString(refundOut.capacity),
+  userWalletBalanceBeforeCkb: ccc.fixedPointToString(userBefore),
 };
 
 const outPath = path.resolve("evidence/p5-e2e-proof.json");

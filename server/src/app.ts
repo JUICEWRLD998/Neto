@@ -103,6 +103,7 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
       network: snap.network,
       assets: snap.assets,
       demoTools: snap.demoTools,
+      deposit: snap.deposit,
       nodes: snap.nodes.map((n) => ({ role: n.role, nodeName: n.nodeName, pubkey: n.pubkey })),
       timestamp: new Date().toISOString(),
     };
@@ -235,7 +236,10 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
       brokerFeeBps?: number;
       freeTimeSec?: number;
       detentionRateCkbPerTick?: number;
+      /** Where the carrier's pay is sent on chain. Required for wallet-funded loads. */
       carrierAddress?: string;
+      /** "wallet" (default for CKB when the server takes deposits) or "pool" (test path, needs NETO_DEMO_TOOLS=1). */
+      fundingMode?: string;
       /** USDOT number of the payee carrier; added to carrierName as "(DOT-1234567)". */
       carrierDot?: string;
       /** Real hours of free time (mapped to the testnet clock). */
@@ -312,7 +316,14 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
           return reply.code(400).send({ error: "carrierAddress must be a valid CKB testnet address (ckt1...)" });
         }
       }
+      const fundingMode = coordinator.resolveFundingMode(asset, body.fundingMode);
       // Checked before the load exists, so a refused request leaves no orphan draft behind.
+      if (body.dispatchImmediately && fundingMode === "wallet") {
+        return reply.code(409).send({
+          error: "A wallet-funded load needs a verified deposit before it can lock: create the draft, fund it, then dispatch",
+          code: "FUNDING_REQUIRED",
+        });
+      }
       if (body.dispatchImmediately && !body.paymentHash) {
         return reply.code(409).send({
           error: "dispatchImmediately needs paymentHash: the dock's H = SHA256(R)",
@@ -321,6 +332,7 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
       }
       let load = coordinator.createLoad({
         carrierAddress,
+        fundingMode: body.fundingMode,
         detentionFreeHours:
           body.detentionFreeHours !== undefined ? Number(body.detentionFreeHours) : undefined,
         detentionRateCkbPerHour:
@@ -378,6 +390,48 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
       }
     }
   );
+
+  // The owner reports the transfer that paid Neto's deposit address. 202 means it is not in a block yet: ask again.
+  app.post<IdParams & { Body: { txHash?: string } }>(
+    "/api/loads/:id/funding",
+    { preHandler: requireRole("owner") },
+    async (request, reply) => {
+      try {
+        const { load, pending } = await coordinator.verifyFunding(request.params.id, request.body?.txHash);
+        if (pending) return reply.code(202).send({ status: "pending" });
+        return { load, state: coordinator.getSnapshot() };
+      } catch (err) {
+        return sendError(reply, err);
+      }
+    }
+  );
+
+  app.post<IdParams>("/api/loads/:id/cancel", { preHandler: requireRole("owner") }, async (request, reply) => {
+    try {
+      const load = coordinator.cancelDraft(request.params.id);
+      return { load, state: coordinator.getSnapshot() };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  app.post<IdParams>("/api/loads/:id/payout-retry", { preHandler: requireRole("owner") }, async (request, reply) => {
+    try {
+      const load = coordinator.retryPayout(request.params.id);
+      return { load, state: coordinator.getSnapshot() };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  app.post<IdParams>("/api/loads/:id/refund-retry", { preHandler: requireRole("owner") }, async (request, reply) => {
+    try {
+      const load = coordinator.retryRefund(request.params.id);
+      return { load, state: coordinator.getSnapshot() };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
 
   app.post<IdParams>(
     "/api/loads/:id/attack-broker",

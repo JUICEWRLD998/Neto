@@ -13,6 +13,38 @@ export type LoadStatus =
   | "SETTLED"
   | "CANCELLED";
 
+/**
+ * How a CKB load is paid for. "wallet": the shipper sends one on-chain deposit that Neto verifies and holds,
+ * then Neto pays the carrier (or refunds the shipper) on chain. "pool": Neto's own test nodes pay from a
+ * pre-funded pool (test path; nUSD loads always use it).
+ */
+export type FundingMode = "wallet" | "pool";
+
+export type FundingStatus = "verified" | "paid_out" | "refunded" | "payout_failed" | "refund_failed";
+
+/** Public view of a load's deposit. `verified` after settle or cancel means the payout or refund is still being sent. */
+export interface LoadFunding {
+  status: FundingStatus;
+  txHash: string;
+  funderAddress: string;
+  amountCkb: number;
+  payoutTx: string | null;
+  refundTx: string | null;
+  /** Why the last payout or refund failed. Null otherwise. */
+  error: string | null;
+  explorerTxUrl: string;
+  payoutExplorerUrl: string | null;
+  refundExplorerUrl: string | null;
+}
+
+/** Where a shipper sends the deposit for a wallet-funded load. */
+export interface DepositInfo {
+  address: string;
+  /** Smallest deposit Neto can ever ask for (the smallest allowed load plus its buffer). */
+  minCkb: number;
+  network: "pudge-testnet";
+}
+
 /** Per-load capability roles. Tokens are never part of LoadRecord or SystemSnapshot. */
 export type TokenRole = "owner" | "dock";
 
@@ -123,6 +155,12 @@ export interface LoadRecord {
   brokerFeeCkb: number;
   shipperTotalCkb: number;
   status: LoadStatus;
+  /** Old rows and nUSD loads are "pool". */
+  fundingMode: FundingMode;
+  /** Whole CKB the shipper must deposit (total rounded up plus a 1 CKB buffer). Null for pool loads. */
+  fundingRequiredCkb: number | null;
+  /** The verified deposit and what became of it. Null until a deposit is verified. Read from the load_funding table. */
+  funding: LoadFunding | null;
   /** Set when escrow is locked. */
   paymentHash: string | null;
   /**
@@ -219,6 +257,8 @@ export interface SystemSnapshot {
   network: string;
   /** True when the API runs with NETO_DEMO_TOOLS=1: attack-broker, reset and rebalance are enabled. */
   demoTools: boolean;
+  /** Null when this server has no wallet to receive deposits (wallet funding is then unavailable). */
+  deposit: DepositInfo | null;
   demoClockLabel: string;
   nodes: NodeSummary[];
   channels: ChannelSnapshot[];

@@ -1,7 +1,21 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { DetentionTick, LoadRecord, PodReceipt, TimelineEvent, TokenRole } from "./types.js";
+import type { DetentionTick, FundingStatus, LoadRecord, PodReceipt, TimelineEvent, TokenRole } from "./types.js";
+
+/** One deposit row. amountCkb is a decimal string ("108.5") so the exact shannon amount survives. */
+export interface FundingRow {
+  loadId: string;
+  txHash: string;
+  funderAddress: string;
+  amountCkb: string;
+  status: FundingStatus;
+  payoutTx: string | null;
+  refundTx: string | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -52,6 +66,21 @@ export class NetoDatabase {
         role TEXT NOT NULL,
         token_hash TEXT NOT NULL,
         PRIMARY KEY (load_id, role)
+      );
+
+      -- One verified deposit per load. tx_hash is UNIQUE so a deposit can fund only one load (replay protection).
+      -- No row means the load is still awaiting its deposit.
+      CREATE TABLE IF NOT EXISTS load_funding (
+        load_id TEXT PRIMARY KEY,
+        tx_hash TEXT NOT NULL UNIQUE,
+        funder_address TEXT NOT NULL,
+        amount_ckb TEXT NOT NULL,
+        status TEXT NOT NULL,
+        payout_tx TEXT,
+        refund_tx TEXT,
+        error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS webhooks (
@@ -119,8 +148,57 @@ export class NetoDatabase {
     return row?.token_hash ?? null;
   }
 
+  insertFunding(row: Pick<FundingRow, "loadId" | "txHash" | "funderAddress" | "amountCkb">): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO load_funding (load_id, tx_hash, funder_address, amount_ckb, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'verified', ?, ?)`
+      )
+      .run(row.loadId, row.txHash, row.funderAddress, row.amountCkb, now, now);
+  }
+
+  private fundingFrom(r: Record<string, unknown>): FundingRow {
+    return {
+      loadId: r.load_id as string,
+      txHash: r.tx_hash as string,
+      funderAddress: r.funder_address as string,
+      amountCkb: r.amount_ckb as string,
+      status: r.status as FundingStatus,
+      payoutTx: (r.payout_tx as string | null) ?? null,
+      refundTx: (r.refund_tx as string | null) ?? null,
+      error: (r.error as string | null) ?? null,
+      createdAt: r.created_at as string,
+      updatedAt: r.updated_at as string,
+    };
+  }
+
+  getFunding(loadId: string): FundingRow | null {
+    const r = this.db.prepare(`SELECT * FROM load_funding WHERE load_id = ?`).get(loadId);
+    return r ? this.fundingFrom(r as Record<string, unknown>) : null;
+  }
+
+  getFundingByTx(txHash: string): FundingRow | null {
+    const r = this.db.prepare(`SELECT * FROM load_funding WHERE tx_hash = ?`).get(txHash);
+    return r ? this.fundingFrom(r as Record<string, unknown>) : null;
+  }
+
+  /** A null payoutTx or refundTx keeps the stored value. `error` is replaced every time, so any new state clears an old reason. */
+  updateFunding(
+    loadId: string,
+    patch: { status: FundingStatus; payoutTx?: string | null; refundTx?: string | null; error?: string | null }
+  ): void {
+    this.db
+      .prepare(
+        `UPDATE load_funding SET status = ?, payout_tx = COALESCE(?, payout_tx), refund_tx = COALESCE(?, refund_tx), error = ?, updated_at = ?
+         WHERE load_id = ?`
+      )
+      .run(patch.status, patch.payoutTx ?? null, patch.refundTx ?? null, patch.error ?? null, new Date().toISOString(), loadId);
+  }
+
   saveLoad(load: LoadRecord) {
-    const { ticks: _t, events: _e, ...base } = load;
+    // `funding` is read from load_funding, so it is not copied into the payload.
+    const { ticks: _t, events: _e, funding: _f, ...base } = load;
     const stmt = this.db.prepare(
       `INSERT INTO loads (id, payload, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`
@@ -163,7 +241,7 @@ export class NetoDatabase {
       .all() as Array<{ payload: string }>;
 
     return rows.map((row) => {
-      const base = JSON.parse(row.payload) as Omit<LoadRecord, "ticks" | "events">;
+      const base = JSON.parse(row.payload) as Omit<LoadRecord, "ticks" | "events" | "funding">;
       base.asset ??= "CKB"; // rows saved before nUSD settle in CKB
       const tickRows = this.db
         .prepare(`SELECT payload FROM detention_ticks WHERE load_id = ? ORDER BY tick_number ASC`)
@@ -174,6 +252,7 @@ export class NetoDatabase {
 
       return {
         ...base,
+        funding: null, // the engine fills it from load_funding
         ticks: tickRows.map((r) => JSON.parse(r.payload) as DetentionTick),
         events: eventRows.map((r) => JSON.parse(r.payload) as TimelineEvent),
       };

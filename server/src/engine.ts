@@ -6,6 +6,7 @@ import {
   type PodCellMinter,
 } from "./ckb/pod-cell.js";
 import { ASSETS, isAsset } from "./assets.js";
+import { LiveCkbChain, MIN_WALLET_CARRIER_NET_CKB, SandboxCkbChain, type CkbChain } from "./ckb/transfer.js";
 import { demoToolsEnabled } from "./config.js";
 import { NetoDatabase } from "./db.js";
 import { ConsigneeVault } from "./domain/consignee-vault.js";
@@ -17,6 +18,7 @@ import {
   isInFlightStatus,
 } from "./domain/load-machine.js";
 import { CoordinatorError } from "./errors.js";
+import { DEFAULT_FUNDING_TIMING, FundingService, type FundingTiming } from "./funding.js";
 import { lookupCarrier } from "./fmcsa.js";
 import { channelsFor, type SettlementGateway } from "./fiber/gateway.js";
 import type {
@@ -24,6 +26,7 @@ import type {
   ChannelSnapshot,
   DetentionTick,
   FmcsaRecord,
+  FundingMode,
   LoadRecord,
   PodReceipt,
   SystemSnapshot,
@@ -114,6 +117,9 @@ export interface CoordinatorOptions {
   detentionTickIntervalSec?: number;
   maxDetentionTicks?: number;
   countdownStepMs?: number;
+  /** CKB access for deposits, payouts and refunds. Default: the live chain in live mode, a sandbox stand-in otherwise. */
+  chain?: CkbChain;
+  fundingTiming?: Partial<FundingTiming>;
 }
 
 const NOT_RECORDED = "Not recorded";
@@ -129,6 +135,7 @@ export class NetoCoordinator {
   private activeLoadId = "NT-4091";
   private p0Evidence: P0EvidenceCell | null;
   readonly webhooks: WebhookService;
+  readonly funding: FundingService;
 
   private freeTimeSec: number;
   private detentionTickIntervalSec: number;
@@ -140,6 +147,13 @@ export class NetoCoordinator {
     this.db = options.db ?? new NetoDatabase();
     this.minter = options.podCellMinter ?? new SimulatedCkbPodCellMinter();
     this.webhooks = new WebhookService(this.db);
+    const chain = options.chain ?? (gateway.mode === "LIVE_FIBER_TESTNET" ? new LiveCkbChain() : new SandboxCkbChain());
+    this.funding = new FundingService(
+      this.db,
+      chain,
+      { event: (...args) => this.pushEvent(...args), broadcast: () => this.broadcast() },
+      { ...DEFAULT_FUNDING_TIMING, ...options.fundingTiming }
+    );
     this.p0Evidence = loadP0Evidence();
     this.freeTimeSec = options.freeTimeSec ?? 5;
     this.detentionTickIntervalSec = options.detentionTickIntervalSec ?? 2;
@@ -186,6 +200,10 @@ export class NetoCoordinator {
       load.dockHash ??= null;
       load.dockHashSource ??= null;
       load.asset ??= "CKB";
+      // Loads saved before wallet funding were paid from the pool.
+      load.fundingMode ??= "pool";
+      load.fundingRequiredCkb ??= null;
+      this.funding.refresh(load);
       this.loads.set(load.id, load);
     }
 
@@ -220,11 +238,16 @@ export class NetoCoordinator {
         asset: load.asset,
         carrierNetCkb: load.carrierNetCkb,
         brokerFeeBps: load.brokerFeeBps,
+        fundingMode: load.fundingMode,
       });
       this.db.clearLoadChildren(load.id);
+      this.funding.refresh(fresh); // a deposit stays with its load
       this.loads.set(fresh.id, fresh);
       this.db.saveLoad(fresh);
     }
+
+    // Finish payouts and refunds that a restart interrupted.
+    this.funding.resume(this.loads.values());
   }
 
   private buildLoadRecord(input: {
@@ -243,6 +266,7 @@ export class NetoCoordinator {
     freeTimeSec?: number;
     detentionRateCkbPerTick?: number;
     carrierAddress?: string | null;
+    fundingMode?: FundingMode;
   }): LoadRecord {
     const now = new Date().toISOString();
     const id = input.id ?? this.newLoadId();
@@ -250,6 +274,7 @@ export class NetoCoordinator {
     const econ = computeFreightEconomics(input.carrierNetCkb, input.brokerFeeBps, asset);
     const freeSec = input.freeTimeSec ?? this.freeTimeSec;
     const detRate = input.detentionRateCkbPerTick ?? 0.5;
+    const fundingMode = input.fundingMode ?? "pool";
 
     return {
       id,
@@ -267,6 +292,9 @@ export class NetoCoordinator {
       brokerFeeCkb: econ.brokerFeeCkb,
       shipperTotalCkb: econ.shipperTotalCkb,
       status: "DRAFT",
+      fundingMode,
+      fundingRequiredCkb: fundingMode === "wallet" ? FundingService.requiredCkb(econ.shipperTotalCkb) : null,
+      funding: null,
       paymentHash: null,
       dockHash: null,
       dockHashSource: null,
@@ -360,6 +388,7 @@ export class NetoCoordinator {
       assets: [...this.gateway.supportedAssets],
       network: "CKB Pudge Testnet + Fiber v0.10.1",
       demoTools: demoToolsEnabled(),
+      deposit: this.funding.chain.deposit(),
       demoClockLabel: `Testnet clock: ${this.freeTimeSec}s = 2h free time, one ${this.detentionTickIntervalSec}s tick = 1 min of detention`,
       nodes: this.gateway.getNodes(),
       channels: this.channels,
@@ -391,6 +420,8 @@ export class NetoCoordinator {
     /** Detention rate per real hour in units of `asset`; mapped to units per tick. */
     detentionRateCkbPerHour?: number;
     carrierAddress?: string | null;
+    /** "wallet" or "pool"; anything else is refused. Left out: wallet when the server can take deposits, else pool. */
+    fundingMode?: unknown;
   }): LoadRecord {
     const asset = input.asset ?? "CKB";
     if (!isAsset(asset)) throw new Error(`asset must be one of ${ASSETS.join(", ")}`);
@@ -401,8 +432,21 @@ export class NetoCoordinator {
         `${asset} settlement is not available on this server: its three Fiber channels are not open`
       );
     }
+    const fundingMode = this.resolveFundingMode(asset, input.fundingMode);
+    if (fundingMode === "wallet") {
+      if (!input.carrierAddress) {
+        throw new CoordinatorError(400, "CARRIER_ADDRESS_REQUIRED", "A wallet-funded load needs the carrier's payout address (ckt1...)");
+      }
+      if (!(input.carrierNetCkb >= MIN_WALLET_CARRIER_NET_CKB)) {
+        throw new CoordinatorError(
+          400,
+          "CARRIER_NET_TOO_SMALL",
+          `A wallet-funded load pays the carrier at least ${MIN_WALLET_CARRIER_NET_CKB} CKB, because a CKB cell needs at least 61 CKB`
+        );
+      }
+    }
     const mapped = detentionDemoMapping(input.detentionFreeHours, input.detentionRateCkbPerHour, asset);
-    const load = this.buildLoadRecord({ ...input, asset, ...mapped });
+    const load = this.buildLoadRecord({ ...input, asset, fundingMode, ...mapped });
     this.loads.set(load.id, load);
     this.activeLoadId = load.id;
     this.db.saveLoad(load);
@@ -415,6 +459,84 @@ export class NetoCoordinator {
     );
     this.broadcast();
     return load;
+  }
+
+  /**
+   * Which funding mode a new load gets. nUSD is always pool. A CKB load is paid from a wallet deposit when
+   * this server can take one; "pool" for CKB is an explicit test path that needs NETO_DEMO_TOOLS=1.
+   */
+  resolveFundingMode(asset: Asset, requested: unknown): FundingMode {
+    const given = requested === undefined || requested === null || requested === "" ? null : requested;
+    if (given !== null && given !== "wallet" && given !== "pool") {
+      throw new CoordinatorError(400, "INVALID_FUNDING_MODE", 'fundingMode must be "wallet" or "pool"');
+    }
+    if (asset !== "CKB") {
+      if (given === "wallet") {
+        throw new CoordinatorError(400, "WALLET_FUNDING_CKB_ONLY", "Wallet funding works for CKB loads only; nUSD is funded from the test pool");
+      }
+      return "pool";
+    }
+    if (given === "pool") {
+      if (!demoToolsEnabled()) {
+        throw new CoordinatorError(400, "POOL_FUNDING_DISABLED", "Pool funding is a test path and is disabled on this server");
+      }
+      return "pool";
+    }
+    if (this.funding.chain.deposit()) return "wallet";
+    if (given === "wallet") {
+      throw new CoordinatorError(409, "FUNDING_UNAVAILABLE", "This server has no deposit address, so it cannot take wallet funding");
+    }
+    return "pool";
+  }
+
+  /** Checks the deposit on chain. `pending`: not in a block yet, ask again. */
+  async verifyFunding(loadId: string, txHash: unknown): Promise<{ load: LoadRecord; pending: boolean }> {
+    const load = this.getLoadOrThrow(loadId);
+    const outcome = await this.funding.verify(load, txHash);
+    return { load, pending: outcome === "pending" };
+  }
+
+  retryPayout(loadId: string): LoadRecord {
+    const load = this.getLoadOrThrow(loadId);
+    this.funding.retryPayout(load);
+    return load;
+  }
+
+  retryRefund(loadId: string): LoadRecord {
+    const load = this.getLoadOrThrow(loadId);
+    this.funding.retryRefund(load);
+    return load;
+  }
+
+  /** The owner drops a draft. A funded draft is refunded on chain to the address that paid. */
+  cancelDraft(loadId: string): LoadRecord {
+    const load = this.getLoadOrThrow(loadId);
+    if (load.status !== "DRAFT") {
+      throw new CoordinatorError(
+        409,
+        "NOT_DRAFT",
+        `Only a draft can be cancelled this way (status=${load.status}); a locked load is released or rejected at the dock`
+      );
+    }
+    load.status = "CANCELLED";
+    load.updatedAt = new Date().toISOString();
+    this.db.saveLoad(load);
+    this.pushEvent(
+      load,
+      "shipper",
+      "cancelled",
+      "Load cancelled before escrow was locked",
+      load.funding ? "The deposit is being refunded on chain." : "No deposit had been made."
+    );
+    this.funding.startRefund(load);
+    this.broadcast();
+    this.webhooks.notifyLoad("load.cancelled", load);
+    return load;
+  }
+
+  /** Resolves once no payout or refund is running. */
+  whenFundingIdle(): Promise<void> {
+    return this.funding.whenIdle();
   }
 
   /**
@@ -490,6 +612,7 @@ export class NetoCoordinator {
   async dispatchAndLock(loadId: string, bodyHash?: unknown): Promise<LoadRecord> {
     const load = this.getLoadOrThrow(loadId);
     assertCanTransition(load.status, "LOCKED", "dispatchAndLock");
+    this.funding.assertFundedForLock(load);
     const supplied = bodyHash === undefined || bodyHash === null || bodyHash === "" ? null : bodyHash;
     if (supplied !== null && !ConsigneeVault.isHex32(supplied)) {
       throw new Error("paymentHash must be H = SHA256(R): 0x followed by 64 hex characters");
@@ -918,6 +1041,7 @@ export class NetoCoordinator {
         `The payment settled on Fiber, but the receipt cell could not be written to CKB after 3 tries: ${mintError?.message ?? "unknown error"}. No on-chain receipt exists for this load.`
       );
       this.db.saveLoad(load);
+      this.funding.startPayout(load);
       this.broadcast();
       this.webhooks.notifyLoad("load.settled", load);
       return load;
@@ -980,8 +1104,12 @@ export class NetoCoordinator {
     this.webhooks.notifyLoad("load.settled", load);
 
     // Background watcher updates receipt & SSE stream once Pudge block commits
-    if (minted.source === "REAL_PUDGE_LIVE") {
-      void this.minter.waitForCommit(minted.txHash).then((committed) => {
+    const receiptCommit = minted.source === "REAL_PUDGE_LIVE" ? this.minter.waitForCommit(minted.txHash) : null;
+    // The payout comes from the same carrier wallet as the receipt, so it waits for the receipt's block.
+    // It runs in the background: a payout problem never changes the settlement that already happened.
+    this.funding.startPayout(load, receiptCommit ?? undefined);
+    if (receiptCommit) {
+      void receiptCommit.then((committed) => {
         if (!committed) return;
         receipt.blockHash = committed.blockHash;
         receipt.txStatus = "committed";
@@ -1042,6 +1170,7 @@ export class NetoCoordinator {
       `Inspector ${inspectorName} rejected load. Hold Invoice cancelled on Carrier node; Shipper's ${load.shipperTotalCkb} ${load.asset} unlocked instantaneously.`
     );
 
+    this.funding.startRefund(load);
     this.broadcast();
     this.webhooks.notifyLoad("load.cancelled", load);
     return load;
@@ -1049,6 +1178,9 @@ export class NetoCoordinator {
 
   async resetLoad(loadId: string): Promise<LoadRecord> {
     const existing = this.getLoadOrThrow(loadId);
+    if (existing.funding && existing.status !== "DRAFT" && !isInFlightStatus(existing.status)) {
+      throw new CoordinatorError(409, "FUNDED_LOAD_FINAL", "A funded load that has settled or been cancelled cannot be reset");
+    }
     this.meter.stop(loadId);
 
     // If resetting while a live Hold TLC is still in-flight, cancel it on fnn so funds unlock!
@@ -1075,7 +1207,9 @@ export class NetoCoordinator {
       asset: existing.asset,
       carrierNetCkb: existing.carrierNetCkb,
       brokerFeeBps: existing.brokerFeeBps,
+      fundingMode: existing.fundingMode,
     });
+    this.funding.refresh(fresh); // the deposit stays with the load
     this.loads.set(fresh.id, fresh);
     this.db.saveLoad(fresh);
     this.channels = await this.gateway.rebalanceForDemo(fresh.carrierNetCkb + 10, fresh.asset);

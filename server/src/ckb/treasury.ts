@@ -18,7 +18,7 @@ export interface ChainTreasurySnapshot {
   fetchedAt: string;
 }
 
-interface SavedWalletEntry {
+export interface SavedWalletEntry {
   id: "shipper" | "broker" | "carrier";
   name: string;
   address: string;
@@ -29,7 +29,7 @@ interface SavedWalletEntry {
   };
 }
 
-function loadLocalWallets(): SavedWalletEntry[] {
+export function loadLocalWallets(): SavedWalletEntry[] {
   for (const p of [
     path.resolve(process.cwd(), ".neto-nodes/wallets.json"),
     path.resolve(process.cwd(), "../.neto-nodes/wallets.json"),

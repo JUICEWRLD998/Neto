@@ -1,0 +1,569 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, it } from "node:test";
+import { ccc } from "@ckb-ccc/core";
+import { buildApp } from "../src/app.js";
+import { SandboxCkbChain } from "../src/ckb/transfer.js";
+import { NetoDatabase } from "../src/db.js";
+import { ConsigneeVault } from "../src/domain/consignee-vault.js";
+import { NetoCoordinator } from "../src/engine.js";
+import { SandboxReplayGateway } from "../src/fiber/gateway.js";
+import type { LoadRecord, TokenRole } from "../src/types.js";
+
+/** A syntactically valid testnet address; the byte picks which one. */
+function address(byte: string): string {
+  const script = ccc.Script.from({
+    codeHash: "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+    hashType: "type",
+    args: `0x${byte.repeat(20)}`,
+  });
+  return ccc.Address.fromScript(script, new ccc.ClientPublicTestnet()).toString();
+}
+
+const DEPOSIT_ADDRESS = address("aa");
+const CARRIER_ADDRESS = address("bb");
+const FUNDER = address("cc");
+const hash = (n: number) => `0x${n.toString(16).padStart(64, "0")}`;
+
+// 100 CKB carrier net + 8% broker fee = 108 total, so the shipper must deposit 109.
+const LOAD_BODY = {
+  origin: "Chicago, IL",
+  destination: "Atlanta, GA",
+  equipment: "53' Reefer",
+  shipperName: "Test Shipper",
+  brokerName: "Test Broker",
+  carrierName: "Test Carrier",
+  carrierDot: "3910421",
+  dockName: "Test Dock",
+  carrierNetCkb: 100,
+  brokerFeeBps: 800,
+  carrierAddress: CARRIER_ADDRESS,
+};
+
+type Tokens = Record<TokenRole, string>;
+const cleanups: Array<() => Promise<void> | void> = [];
+
+afterEach(async () => {
+  delete process.env.NETO_DEMO_TOOLS;
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+async function makeApp(opts: { deposit?: boolean; db?: NetoDatabase; withDetention?: boolean } = {}) {
+  const gateway = new SandboxReplayGateway();
+  await gateway.init();
+  const chain = new SandboxCkbChain(
+    opts.deposit === false ? null : { address: DEPOSIT_ADDRESS, minCkb: 102, network: "pudge-testnet" }
+  );
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neto-funding-"));
+  const coord = new NetoCoordinator(gateway, {
+    db: opts.db ?? new NetoDatabase(path.join(dir, "test.db")),
+    chain,
+    fundingTiming: { waitMs: 60, pollMs: 10, retryDelayMs: 5 },
+    ...(opts.withDetention
+      ? { freeTimeSec: 0.05, detentionTickIntervalSec: 0.03, maxDetentionTicks: 3, countdownStepMs: 20 }
+      : {}),
+  });
+  await coord.init();
+  const app = await buildApp(coord, { maxLoadsPerHour: 1000 });
+  cleanups.push(async () => {
+    coord.shutdown();
+    await app.close();
+  });
+
+  const call = (method: "GET" | "POST", url: string, token?: string, payload?: object) =>
+    app.inject({
+      method,
+      url,
+      headers: token ? { "x-neto-token": token } : {},
+      payload: method === "POST" ? (payload ?? {}) : undefined,
+    });
+
+  const createLoad = async (extra: object = {}) => {
+    const res = await call("POST", "/api/loads", undefined, { ...LOAD_BODY, ...extra });
+    assert.equal(res.statusCode, 200, res.body);
+    return res.json() as { load: LoadRecord; tokens: Tokens };
+  };
+
+  const stateLoad = async (id: string) => {
+    const state = (await call("GET", "/api/state")).json() as { loads: LoadRecord[] };
+    return state.loads.find((l) => l.id === id)!;
+  };
+
+  /** Seeds a committed deposit and posts it. */
+  const fund = async (loadId: string, token: string, txHash: string, ckb = "109", funderAddress: string | null = FUNDER) => {
+    chain.seedDeposit(txHash, { ckb, funderAddress });
+    return call("POST", `/api/loads/${loadId}/funding`, token, { txHash });
+  };
+
+  /** A funded, locked load ready for the dock. */
+  const lockedWalletLoad = async (txHash: string, ckb = "109") => {
+    const created = await createLoad();
+    const dock = ConsigneeVault.generateDockKey();
+    assert.equal((await fund(created.load.id, created.tokens.owner, txHash, ckb)).statusCode, 200);
+    await call("POST", `/api/loads/${created.load.id}/dock-hash`, created.tokens.dock, { paymentHash: dock.paymentHash });
+    const locked = await call("POST", `/api/loads/${created.load.id}/dispatch`, created.tokens.owner, {});
+    assert.equal(locked.statusCode, 200, locked.body);
+    return { ...created, dock };
+  };
+
+  const settle = async (id: string, dock: { preimage: string }, tokens: Tokens) => {
+    await call("POST", `/api/loads/${id}/carrier-check`, tokens.dock, { dot: "DOT-3910421" });
+    return call("POST", `/api/loads/${id}/reveal-pod`, undefined, { preimage: dock.preimage });
+  };
+
+  return { app, coord, chain, call, createLoad, stateLoad, fund, lockedWalletLoad, settle };
+}
+
+describe("Funding mode and deposit address", () => {
+  it("makes a wallet load by default and exposes the deposit address and the amount to send", async () => {
+    const { call, createLoad } = await makeApp();
+    const { load } = await createLoad();
+    assert.equal(load.fundingMode, "wallet");
+    assert.equal(load.fundingRequiredCkb, 109); // 108 rounded up, plus the 1 CKB buffer
+    assert.equal(load.funding, null);
+    const expected = { address: DEPOSIT_ADDRESS, minCkb: 102, network: "pudge-testnet" };
+    assert.deepEqual((await call("GET", "/api/health")).json().deposit, expected);
+    assert.deepEqual(((await call("GET", "/api/state")).json() as { deposit: unknown }).deposit, expected);
+  });
+
+  it("rounds the amount to send up to a whole CKB before adding the buffer", async () => {
+    const { createLoad } = await makeApp();
+    const { load } = await createLoad({ carrierNetCkb: 101.5, brokerFeeBps: 750 }); // fee 7.6125, total 109.1125
+    assert.equal(load.fundingRequiredCkb, 111);
+  });
+
+  it("needs a carrier address and at least 100 CKB of carrier pay", async () => {
+    const { call } = await makeApp();
+    const post = (extra: object) => call("POST", "/api/loads", undefined, { ...LOAD_BODY, ...extra });
+
+    const noAddress = await post({ carrierAddress: undefined });
+    assert.equal(noAddress.statusCode, 400);
+    assert.equal(noAddress.json().code, "CARRIER_ADDRESS_REQUIRED");
+    assert.equal((await post({ carrierAddress: "not-an-address" })).statusCode, 400);
+    assert.equal((await post({ carrierAddress: "ckb1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvyrcmcyt44p05rkuz5t7gmng3dmwj2gmgvj3trd" })).statusCode, 400);
+
+    const small = await post({ carrierNetCkb: 99.99 });
+    assert.equal(small.statusCode, 400);
+    assert.equal(small.json().code, "CARRIER_NET_TOO_SMALL");
+    assert.equal((await post({ carrierNetCkb: 100 })).statusCode, 200);
+  });
+
+  it("keeps nUSD on the pool and refuses wallet funding for it", async () => {
+    const { call } = await makeApp();
+    const ok = await call("POST", "/api/loads", undefined, { ...LOAD_BODY, asset: "nUSD", carrierNetCkb: 200, carrierAddress: undefined });
+    assert.equal(ok.statusCode, 200, ok.body);
+    assert.equal(ok.json().load.fundingMode, "pool");
+    assert.equal(ok.json().load.fundingRequiredCkb, null);
+    const wallet = await call("POST", "/api/loads", undefined, { ...LOAD_BODY, asset: "nUSD", fundingMode: "wallet" });
+    assert.equal(wallet.statusCode, 400);
+    assert.equal(wallet.json().code, "WALLET_FUNDING_CKB_ONLY");
+  });
+
+  it("allows pool for a CKB load only with test tools on", async () => {
+    const { call } = await makeApp();
+    const refused = await call("POST", "/api/loads", undefined, { ...LOAD_BODY, fundingMode: "pool" });
+    assert.equal(refused.statusCode, 400);
+    assert.equal(refused.json().code, "POOL_FUNDING_DISABLED");
+    process.env.NETO_DEMO_TOOLS = "1";
+    const ok = await call("POST", "/api/loads", undefined, { ...LOAD_BODY, fundingMode: "pool" });
+    assert.equal(ok.statusCode, 200, ok.body);
+    assert.equal(ok.json().load.fundingMode, "pool");
+    assert.equal((await call("POST", "/api/loads", undefined, { ...LOAD_BODY, fundingMode: "bogus" })).statusCode, 400);
+  });
+
+  it("falls back to pool when the server has no deposit wallet, and says wallet is unavailable", async () => {
+    const { call } = await makeApp({ deposit: false });
+    assert.equal((await call("GET", "/api/health")).json().deposit, null);
+    const res = await call("POST", "/api/loads", undefined, { ...LOAD_BODY, carrierAddress: undefined });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json().load.fundingMode, "pool");
+    const wallet = await call("POST", "/api/loads", undefined, { ...LOAD_BODY, fundingMode: "wallet" });
+    assert.equal(wallet.statusCode, 409);
+    assert.equal(wallet.json().code, "FUNDING_UNAVAILABLE");
+  });
+
+  it("refuses dispatchImmediately for a wallet load and creates no draft", async () => {
+    const { call } = await makeApp();
+    const res = await call("POST", "/api/loads", undefined, {
+      ...LOAD_BODY,
+      dispatchImmediately: true,
+      paymentHash: ConsigneeVault.generateDockKey().paymentHash,
+    });
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.json().code, "FUNDING_REQUIRED");
+    assert.equal(((await call("GET", "/api/state")).json() as { loads: unknown[] }).loads.length, 0);
+  });
+});
+
+describe("Verifying a deposit", () => {
+  it("accepts a committed deposit, stores the funder and writes the timeline event", async () => {
+    const { call, createLoad, fund, stateLoad } = await makeApp();
+    const { load, tokens } = await createLoad();
+    const res = await fund(load.id, tokens.owner, hash(1), "109.5");
+    assert.equal(res.statusCode, 200, res.body);
+    const funding = res.json().load.funding;
+    assert.equal(funding.status, "verified");
+    assert.equal(funding.txHash, hash(1));
+    assert.equal(funding.funderAddress, FUNDER);
+    assert.equal(funding.amountCkb, 109.5);
+    assert.equal(funding.payoutTx, null);
+    assert.equal(funding.explorerTxUrl, `https://pudge.explorer.nervos.org/transaction/${hash(1)}`);
+
+    const event = (await stateLoad(load.id)).events.find((e) => e.title.startsWith("Deposit received"))!;
+    assert.equal(event.actor, "shipper");
+    assert.equal(event.title, `Deposit received: 109.5 CKB from ${FUNDER.slice(0, 14)}...`);
+    assert.equal(((await call("GET", "/api/state")).json() as { loads: LoadRecord[] }).loads[0].funding?.status, "verified");
+  });
+
+  it("refuses a deposit that is too small, compared in shannons", async () => {
+    const { createLoad, fund, stateLoad } = await makeApp();
+    const { load, tokens } = await createLoad();
+    for (const ckb of ["108", "108.99999999"]) {
+      const res = await fund(load.id, tokens.owner, hash(2), ckb);
+      assert.equal(res.statusCode, 400, ckb);
+      assert.equal(res.json().code, "DEPOSIT_TOO_SMALL");
+    }
+    assert.equal((await stateLoad(load.id)).funding, null);
+    assert.equal((await fund(load.id, tokens.owner, hash(2), "109")).statusCode, 200);
+  });
+
+  it("refuses a transaction that pays another address, or that spends the deposit wallet's own cells", async () => {
+    const { call, chain, createLoad, fund } = await makeApp();
+    const { load, tokens } = await createLoad();
+
+    const wrongAddress = await fund(load.id, tokens.owner, hash(3), "0");
+    assert.equal(wrongAddress.statusCode, 400);
+    assert.equal(wrongAddress.json().code, "DEPOSIT_NOT_FOUND");
+
+    // Neto's own change output would look like a payment into the wallet without this check.
+    chain.seedDeposit(hash(4), { ckb: "500", funderAddress: DEPOSIT_ADDRESS, spendsFromDeposit: true });
+    const own = await call("POST", `/api/loads/${load.id}/funding`, tokens.owner, { txHash: hash(4) });
+    assert.equal(own.statusCode, 400);
+    assert.equal(own.json().code, "DEPOSIT_NOT_FOUND");
+  });
+
+  it("refuses a deposit whose payer cannot be derived", async () => {
+    const { createLoad, fund } = await makeApp();
+    const { load, tokens } = await createLoad();
+    const res = await fund(load.id, tokens.owner, hash(5), "109", null);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.json().code, "FUNDER_UNKNOWN");
+  });
+
+  it("answers 202 pending while the transaction is not in a block, then verifies it once committed", async () => {
+    const { call, chain, createLoad } = await makeApp();
+    const { load, tokens } = await createLoad();
+    const url = `/api/loads/${load.id}/funding`;
+
+    const unseen = await call("POST", url, tokens.owner, { txHash: hash(6) });
+    assert.equal(unseen.statusCode, 202);
+    assert.deepEqual(unseen.json(), { status: "pending" });
+
+    chain.seedDeposit(hash(6), { status: "pending", ckb: "109", funderAddress: FUNDER });
+    assert.equal((await call("POST", url, tokens.owner, { txHash: hash(6) })).statusCode, 202);
+
+    chain.seedDeposit(hash(6), { status: "committed", ckb: "109", funderAddress: FUNDER });
+    const done = await call("POST", url, tokens.owner, { txHash: hash(6) });
+    assert.equal(done.statusCode, 200, done.body);
+    assert.equal(done.json().load.funding.status, "verified");
+  });
+
+  it("picks up a deposit that commits during the wait", async () => {
+    const { call, chain, createLoad } = await makeApp();
+    const { load, tokens } = await createLoad();
+    chain.seedDeposit(hash(7), { status: "pending", ckb: "109", funderAddress: FUNDER });
+    setTimeout(() => chain.seedDeposit(hash(7), { ckb: "109", funderAddress: FUNDER }), 25);
+    const res = await call("POST", `/api/loads/${load.id}/funding`, tokens.owner, { txHash: hash(7) });
+    assert.equal(res.statusCode, 200, res.body);
+  });
+
+  it("refuses a hash that already funds another load, and a second deposit on the same load", async () => {
+    const { createLoad, fund, call } = await makeApp();
+    const a = await createLoad();
+    const b = await createLoad();
+    assert.equal((await fund(a.load.id, a.tokens.owner, hash(8))).statusCode, 200);
+
+    const reuse = await fund(b.load.id, b.tokens.owner, hash(8));
+    assert.equal(reuse.statusCode, 409);
+    assert.equal(reuse.json().code, "DEPOSIT_ALREADY_USED");
+
+    const again = await fund(a.load.id, a.tokens.owner, hash(9));
+    assert.equal(again.statusCode, 409);
+    assert.equal(again.json().code, "ALREADY_FUNDED");
+
+    assert.equal((await call("POST", `/api/loads/${b.load.id}/funding`, b.tokens.owner, { txHash: "0x12" })).statusCode, 400);
+  });
+
+  it("needs the owner token, and only a wallet-funded draft takes a deposit", async () => {
+    const { call, createLoad, lockedWalletLoad, fund } = await makeApp();
+    const { load, tokens } = await createLoad();
+    const url = `/api/loads/${load.id}/funding`;
+    assert.equal((await call("POST", url, undefined, { txHash: hash(10) })).statusCode, 401);
+    assert.equal((await call("POST", url, tokens.dock, { txHash: hash(10) })).statusCode, 403);
+
+    const locked = await lockedWalletLoad(hash(11));
+    const late = await fund(locked.load.id, locked.tokens.owner, hash(12));
+    assert.equal(late.statusCode, 409);
+
+    process.env.NETO_DEMO_TOOLS = "1";
+    const pool = await createLoad({ fundingMode: "pool" });
+    assert.equal((await fund(pool.load.id, pool.tokens.owner, hash(13))).statusCode, 409);
+  });
+
+  it("keeps the funding row after a restart", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neto-funding-db-"));
+    const dbPath = path.join(dir, "shared.db");
+    const first = await makeApp({ db: new NetoDatabase(dbPath) });
+    const { load, tokens } = await first.createLoad();
+    await first.fund(load.id, tokens.owner, hash(14));
+
+    const second = await makeApp({ db: new NetoDatabase(dbPath) });
+    const restored = await second.stateLoad(load.id);
+    assert.equal(restored.funding?.status, "verified");
+    assert.equal(restored.funding?.txHash, hash(14));
+    assert.equal(restored.fundingMode, "wallet");
+  });
+});
+
+describe("Lock gate", () => {
+  it("refuses to lock a wallet load without a verified deposit, and allows it after", async () => {
+    const { call, createLoad, fund, stateLoad } = await makeApp();
+    const { load, tokens } = await createLoad();
+    const dock = ConsigneeVault.generateDockKey();
+    await call("POST", `/api/loads/${load.id}/dock-hash`, tokens.dock, { paymentHash: dock.paymentHash });
+
+    const refused = await call("POST", `/api/loads/${load.id}/dispatch`, tokens.owner, {});
+    assert.equal(refused.statusCode, 409);
+    assert.equal(refused.json().code, "FUNDING_REQUIRED");
+    assert.equal(refused.json().error, "Fund this load first");
+    assert.equal((await stateLoad(load.id)).status, "DRAFT");
+
+    await fund(load.id, tokens.owner, hash(20));
+    const locked = await call("POST", `/api/loads/${load.id}/dispatch`, tokens.owner, {});
+    assert.equal(locked.statusCode, 200, locked.body);
+    assert.equal(locked.json().load.status, "LOCKED");
+  });
+});
+
+describe("Payout on settle", () => {
+  it("pays the carrier address on chain from the carrier wallet, carrier net plus detention", async () => {
+    const { coord, chain, call, lockedWalletLoad, settle, stateLoad } = await makeApp({ withDetention: true });
+    const { load, tokens, dock } = await lockedWalletLoad(hash(30));
+    await call("POST", `/api/loads/${load.id}/arrive-dock`, tokens.dock, {});
+    await new Promise((r) => setTimeout(r, 400));
+    assert.ok((await stateLoad(load.id)).detentionTotalCkb > 0, "test needs some detention");
+
+    const res = await settle(load.id, dock, tokens);
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json().load.status, "SETTLED");
+    await coord.whenFundingIdle();
+
+    const settled = await stateLoad(load.id);
+    assert.equal(settled.funding?.status, "paid_out");
+    assert.equal(chain.sent.length, 1);
+    const sent = chain.sent[0];
+    assert.equal(sent.from, "carrier");
+    assert.equal(sent.to, CARRIER_ADDRESS);
+    assert.equal(Number(sent.amountCkb), Number((100 + settled.detentionTotalCkb).toFixed(2)));
+    assert.equal(settled.funding?.payoutTx, sent.txHash);
+    assert.match(sent.txHash, /^0xdeadbeef[0-9a-f]{56}$/); // clearly a sandbox hash
+    assert.equal(settled.funding?.payoutExplorerUrl, `https://pudge.explorer.nervos.org/transaction/${sent.txHash}`);
+    const event = settled.events.find((e) => e.title.startsWith("Carrier paid"))!;
+    assert.equal(event.meta?.txHash, sent.txHash);
+    assert.match(event.detail, /Sandbox: nothing was sent on chain/);
+  });
+
+  it("records an own-node settle as paid out with no on-chain transaction", async () => {
+    const { coord, chain, call, lockedWalletLoad, stateLoad } = await makeApp();
+    const { load, dock } = await lockedWalletLoad(hash(31));
+    const res = await call("POST", `/api/loads/${load.id}/settled-own-node`, undefined, { preimage: dock.preimage });
+    assert.equal(res.statusCode, 200, res.body);
+    await coord.whenFundingIdle();
+
+    const settled = await stateLoad(load.id);
+    assert.equal(settled.settledVia, "own-node");
+    assert.equal(settled.funding?.status, "paid_out");
+    assert.equal(settled.funding?.payoutTx, null);
+    assert.equal(chain.sent.length, 0);
+    assert.ok(settled.events.some((e) => e.title === "Carrier settled on its own node, no on-chain payout needed"));
+  });
+
+  it("never blocks the settlement when the payout fails, then retries on request", async () => {
+    const { coord, chain, call, lockedWalletLoad, settle, stateLoad } = await makeApp();
+    const { load, tokens, dock } = await lockedWalletLoad(hash(32));
+    chain.failNextSends("rpc down", "rpc down", "carrier wallet holds 3 CKB on chain");
+
+    const res = await settle(load.id, dock, tokens);
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json().load.status, "SETTLED");
+    await coord.whenFundingIdle();
+
+    const failed = await stateLoad(load.id);
+    assert.equal(failed.status, "SETTLED");
+    assert.equal(failed.funding?.status, "payout_failed");
+    assert.equal(failed.funding?.error, "carrier wallet holds 3 CKB on chain");
+    assert.equal(chain.sent.length, 0);
+    assert.ok(
+      failed.events.some(
+        (e) =>
+          e.title ===
+          "Payout to the carrier address failed: carrier wallet holds 3 CKB on chain. Retry from the load console"
+      )
+    );
+
+    const url = `/api/loads/${load.id}/payout-retry`;
+    assert.equal((await call("POST", url, undefined, {})).statusCode, 401);
+    assert.equal((await call("POST", url, tokens.dock, {})).statusCode, 403);
+    const retry = await call("POST", url, tokens.owner, {});
+    assert.equal(retry.statusCode, 200, retry.body);
+    await coord.whenFundingIdle();
+
+    const paid = await stateLoad(load.id);
+    assert.equal(paid.funding?.status, "paid_out");
+    assert.equal(paid.funding?.error, null);
+    assert.equal(chain.sent.length, 1);
+    assert.equal(paid.funding?.payoutTx, chain.sent[0].txHash);
+    // Nothing left to retry.
+    assert.equal((await call("POST", url, tokens.owner, {})).statusCode, 409);
+  });
+
+  it("does not hold the next settlement while an earlier payout is failed", async () => {
+    const { coord, chain, call, lockedWalletLoad, settle, stateLoad } = await makeApp();
+    const a = await lockedWalletLoad(hash(33));
+    const b = await lockedWalletLoad(hash(34));
+    chain.failNextSends("down", "down", "down");
+    assert.equal((await settle(a.load.id, a.dock, a.tokens)).statusCode, 200);
+    await coord.whenFundingIdle();
+    assert.equal((await stateLoad(a.load.id)).funding?.status, "payout_failed");
+
+    assert.equal((await settle(b.load.id, b.dock, b.tokens)).statusCode, 200);
+    await coord.whenFundingIdle();
+    assert.equal((await stateLoad(b.load.id)).funding?.status, "paid_out");
+    assert.equal((await stateLoad(a.load.id)).funding?.status, "payout_failed");
+    assert.equal((await call("GET", "/api/state")).statusCode, 200);
+  });
+
+  it("leaves pool loads alone: no funding row and no transfer", async () => {
+    process.env.NETO_DEMO_TOOLS = "1";
+    const { coord, chain, call, createLoad, settle, stateLoad } = await makeApp();
+    const dock = ConsigneeVault.generateDockKey();
+    const { load, tokens } = await createLoad({ fundingMode: "pool" });
+    await call("POST", `/api/loads/${load.id}/dock-hash`, tokens.dock, { paymentHash: dock.paymentHash });
+    assert.equal((await call("POST", `/api/loads/${load.id}/dispatch`, tokens.owner, {})).statusCode, 200);
+    assert.equal((await settle(load.id, dock, tokens)).statusCode, 200);
+    await coord.whenFundingIdle();
+    assert.equal((await stateLoad(load.id)).funding, null);
+    assert.equal(chain.sent.length, 0);
+  });
+});
+
+describe("Refund on reject and cancel", () => {
+  it("refunds the paying address when the dock rejects, minus the fee reserve", async () => {
+    const { coord, chain, call, lockedWalletLoad, stateLoad } = await makeApp();
+    const { load, tokens } = await lockedWalletLoad(hash(40), "109.5");
+    const res = await call("POST", `/api/loads/${load.id}/reject-load`, tokens.dock, { reason: "Seal broken" });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json().load.status, "CANCELLED");
+    await coord.whenFundingIdle();
+
+    const rejected = await stateLoad(load.id);
+    assert.equal(rejected.funding?.status, "refunded");
+    assert.equal(chain.sent.length, 1);
+    assert.deepEqual(
+      { from: chain.sent[0].from, to: chain.sent[0].to, amountCkb: chain.sent[0].amountCkb },
+      { from: "shipper", to: FUNDER, amountCkb: "109.499" } // 109.5 minus 0.001
+    );
+    assert.equal(rejected.funding?.refundTx, chain.sent[0].txHash);
+    assert.ok(rejected.events.some((e) => e.title === "Refunded 109.499 CKB to the address that paid"));
+  });
+
+  it("keeps detention already streamed to the carrier out of the refund", async () => {
+    const { coord, chain, call, lockedWalletLoad, stateLoad } = await makeApp({ withDetention: true });
+    const { load, tokens } = await lockedWalletLoad(hash(41), "110");
+    await call("POST", `/api/loads/${load.id}/arrive-dock`, tokens.dock, {});
+    await new Promise((r) => setTimeout(r, 400));
+    const detention = (await stateLoad(load.id)).detentionTotalCkb;
+    assert.ok(detention > 0, "test needs some detention");
+
+    await call("POST", `/api/loads/${load.id}/reject-load`, tokens.dock, { reason: "Damaged" });
+    await coord.whenFundingIdle();
+    assert.equal(chain.sent.length, 1);
+    assert.equal(Number(chain.sent[0].amountCkb), Number((110 - detention - 0.001).toFixed(3)));
+  });
+
+  it("retries a failed refund on request", async () => {
+    const { coord, chain, call, lockedWalletLoad, stateLoad } = await makeApp();
+    const { load, tokens } = await lockedWalletLoad(hash(42));
+    chain.failNextSends("a", "b", "shipper wallet is empty");
+    await call("POST", `/api/loads/${load.id}/reject-load`, tokens.dock, { reason: "x" });
+    await coord.whenFundingIdle();
+    const failedRefund = (await stateLoad(load.id)).funding;
+    assert.equal(failedRefund?.status, "refund_failed");
+    assert.equal(failedRefund?.error, "shipper wallet is empty");
+
+    const url = `/api/loads/${load.id}/refund-retry`;
+    assert.equal((await call("POST", url, tokens.dock, {})).statusCode, 403);
+    assert.equal((await call("POST", url, tokens.owner, {})).statusCode, 200);
+    await coord.whenFundingIdle();
+    assert.equal((await stateLoad(load.id)).funding?.status, "refunded");
+    assert.equal(chain.sent.length, 1);
+    assert.equal((await call("POST", url, tokens.owner, {})).statusCode, 409);
+  });
+
+  it("cancels a funded draft and refunds it", async () => {
+    const { coord, chain, call, createLoad, fund, stateLoad } = await makeApp();
+    const { load, tokens } = await createLoad();
+    await fund(load.id, tokens.owner, hash(43));
+
+    const url = `/api/loads/${load.id}/cancel`;
+    assert.equal((await call("POST", url, undefined, {})).statusCode, 401);
+    assert.equal((await call("POST", url, tokens.dock, {})).statusCode, 403);
+    const res = await call("POST", url, tokens.owner, {});
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json().load.status, "CANCELLED");
+    await coord.whenFundingIdle();
+
+    const cancelled = await stateLoad(load.id);
+    assert.equal(cancelled.funding?.status, "refunded");
+    assert.deepEqual(
+      { from: chain.sent[0].from, to: chain.sent[0].to, amountCkb: chain.sent[0].amountCkb },
+      { from: "shipper", to: FUNDER, amountCkb: "108.999" }
+    );
+
+    // A cancelled draft is final: it cannot be funded or cancelled again, and its deposit cannot fund another load.
+    assert.equal((await call("POST", url, tokens.owner, {})).statusCode, 409);
+    const other = await createLoad();
+    const replay = await fund(other.load.id, other.tokens.owner, hash(43));
+    assert.equal(replay.statusCode, 409);
+    assert.equal(replay.json().code, "DEPOSIT_ALREADY_USED");
+    assert.equal(chain.sent.length, 1);
+  });
+
+  it("cancels an unfunded draft without sending anything, and refuses a locked load", async () => {
+    const { coord, chain, call, createLoad, lockedWalletLoad, fund, stateLoad } = await makeApp();
+    const { load, tokens } = await createLoad();
+    assert.equal((await call("POST", `/api/loads/${load.id}/cancel`, tokens.owner, {})).statusCode, 200);
+    await coord.whenFundingIdle();
+    assert.equal((await stateLoad(load.id)).status, "CANCELLED");
+    assert.equal(chain.sent.length, 0);
+    assert.equal((await fund(load.id, tokens.owner, hash(44))).statusCode, 409);
+
+    const locked = await lockedWalletLoad(hash(45));
+    const refused = await call("POST", `/api/loads/${locked.load.id}/cancel`, locked.tokens.owner, {});
+    assert.equal(refused.statusCode, 409);
+    assert.equal(refused.json().code, "NOT_DRAFT");
+  });
+
+  it("does not let a funded, settled load be reset", async () => {
+    process.env.NETO_DEMO_TOOLS = "1";
+    const { coord, call, lockedWalletLoad, settle } = await makeApp();
+    const { load, tokens, dock } = await lockedWalletLoad(hash(46));
+    await settle(load.id, dock, tokens);
+    await coord.whenFundingIdle();
+    const reset = await call("POST", `/api/loads/${load.id}/reset`);
+    assert.equal(reset.statusCode, 409);
+    assert.equal(reset.json().code, "FUNDED_LOAD_FINAL");
+  });
+});

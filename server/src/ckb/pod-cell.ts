@@ -111,7 +111,7 @@ function resolveMinterPrivateKey(): string | null {
   return null;
 }
 
-async function ckbJsonRpc<T>(method: string, params: unknown[]): Promise<{ result: T; endpoint: string }> {
+export async function ckbJsonRpc<T>(method: string, params: unknown[]): Promise<{ result: T; endpoint: string }> {
   let lastErr: Error | null = null;
   for (const endpoint of [PUDGE_RPC_PRIMARY, PUDGE_RPC_FALLBACK]) {
     try {
