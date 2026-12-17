@@ -122,6 +122,10 @@ export const netoApi = {
     freeTimeSec?: number;
     detentionRateCkbPerTick?: number;
     dispatchImmediately?: boolean;
+    paymentHash?: string;
+    carrierAddress?: string;
+    detentionFreeHours?: number;
+    detentionRateUsdPerHour?: number;
   }) => postJson<{ load: LoadRecord; state: SystemSnapshot }>("/api/loads", payload),
 };
 

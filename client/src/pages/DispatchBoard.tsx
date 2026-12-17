@@ -163,7 +163,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
         ...(carrierAddress.trim() ? { carrierAddress: carrierAddress.trim() } : {}),
         detentionFreeHours,
         detentionRateUsdPerHour,
-      } as Parameters<typeof netoApi.createLoad>[0]);
+      });
       onSnapshot(res.state);
       if (dispatchNow) {
         // The dock's release key is created on this device; the server gets only its hash.
