@@ -12,6 +12,7 @@ import { LiveConsole } from "@/pages/LiveConsole";
 import { LoadRoleView } from "@/pages/LoadRoleView";
 import { Receipts } from "@/pages/Receipts";
 import { Treasury } from "@/pages/Treasury";
+import NotFound from "@/pages/NotFound";
 
 export default function App() {
   const { snapshot, setSnapshot, connected, error, refresh } = useNetoStream();
@@ -49,6 +50,7 @@ export default function App() {
           <Route path="/money" element={<Money snapshot={snapshot} />} />
           <Route path="/passport/:dot" element={<Passport snapshot={snapshot} />} />
           <Route path="/developers" element={<Developers />} />
+          <Route path="*" element={<NotFound />} />
           <Route
             path="/claim/:id"
             element={<ClaimPage snapshot={snapshot} onSnapshot={setSnapshot} />}
