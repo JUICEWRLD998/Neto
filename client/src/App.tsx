@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Layout } from "@/components/Layout";
 import { useNetoStream } from "@/lib/api";
+import { ClaimPage } from "@/pages/ClaimPage";
 import { DispatchBoard } from "@/pages/DispatchBoard";
 import { Home } from "@/pages/Home";
 import { LiveConsole } from "@/pages/LiveConsole";
@@ -40,6 +41,10 @@ export default function App() {
             element={<Treasury snapshot={snapshot} onSnapshot={setSnapshot} />}
           />
           <Route path="/receipts" element={<Receipts snapshot={snapshot} />} />
+          <Route
+            path="/claim/:id"
+            element={<ClaimPage snapshot={snapshot} onSnapshot={setSnapshot} />}
+          />
         </Routes>
       </Layout>
     </BrowserRouter>

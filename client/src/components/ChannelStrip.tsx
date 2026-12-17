@@ -32,7 +32,7 @@ export function ChannelStrip({ channels, loadStatus, compact = false }: ChannelS
           : !ch.isPublic
           ? "Direct 0%"
           : ch.feePpm >= 5000
-          ? `${(ch.feePpm / 10_000).toFixed(1)}% hop`
+          ? "Broker hop"
           : "Public hop";
 
         return (

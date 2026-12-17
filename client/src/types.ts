@@ -74,6 +74,13 @@ export interface LoadRecord {
   brokerAttackAttempts: number;
   lastAttackError: string | null;
   inspection?: PodInspection | null;
+  carrierCheck?: {
+    expectedDot: string;
+    presentedDot: string;
+    match: boolean;
+    checkedAt: string;
+  } | null;
+  settledVia?: "hosted-node" | "own-node" | null;
   createdAt: string;
   updatedAt: string;
   ticks: DetentionTick[];

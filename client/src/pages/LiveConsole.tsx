@@ -9,7 +9,9 @@ import {
   ExternalLink,
   KeyRound,
   Lock,
+  QrCode,
   ShieldCheck,
+  ShieldAlert,
   Smartphone,
   Terminal,
   Truck,
@@ -18,11 +20,13 @@ import {
   Zap,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { QRCodeSVG } from "qrcode.react";
 import { ChannelStrip } from "@/components/ChannelStrip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
+import { claimUrl, createDockKey, getDockKey } from "@/lib/dock-key";
 import { cn, formatCkb, formatUsd, shortHash } from "@/lib/utils";
 import type { LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
 
@@ -79,11 +83,8 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [ownNodeOpen, setOwnNodeOpen] = useState(false);
-  const [ownNodeHandoff, setOwnNodeHandoff] = useState<{
-    paymentHash: string;
-    preimage: string;
-    cliCommand: string;
-  } | null>(null);
+  const [releaseQrOpen, setReleaseQrOpen] = useState(false);
+  const [presentedDot, setPresentedDot] = useState("DOT-3910421");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [sealNumber, setSealNumber] = useState("SL-88412");
@@ -155,11 +156,16 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
   const usdScale = load.usdPerCkb;
   const matchedReceipt = snapshot.receipts.find((r) => r.txHash === load.ckbReceiptTxHash);
 
-  const ownNodeCmd =
-    ownNodeHandoff?.cliCommand ??
-    (load.paymentHash && load.preimageRevealed
-      ? `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash ${load.paymentHash} --preimage ${load.preimageRevealed}`
-      : `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --api http://127.0.0.1:4000 --load ${load.id}`);
+  // The release key R lives only on the device that locked the load (the dock's device).
+  const dockKey = load.paymentHash ? getDockKey(load.id, load.paymentHash) : null;
+  const apiBase = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:4000";
+  const ownNodeCmd = dockKey
+    ? `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash ${dockKey.paymentHash} --preimage ${dockKey.preimage} --api ${apiBase} --load ${load.id}`
+    : `node scripts/own-carrier-settle.mjs --rpc http://127.0.0.1:8247 --hash <H from the dock's QR> --preimage <R from the dock's QR> --api ${apiBase} --load ${load.id}`;
+  const lastCheck = load.carrierCheck ?? null;
+  const carrierBlocked = !!lastCheck && !lastCheck.match;
+  const carrierVerified = !!lastCheck && lastCheck.match;
+  const canRelease = !!dockKey && carrierVerified;
 
   const inputClass =
     "w-full rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none";
@@ -209,10 +215,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
           <Button
             variant="secondary"
             size="md"
-            onClick={() => {
-              setOwnNodeHandoff(null);
-              setOwnNodeOpen(true);
-            }}
+            onClick={() => setOwnNodeOpen(true)}
           >
             <Terminal className="h-4 w-4 text-[var(--text-secondary)]" />
             Own node
@@ -305,12 +308,18 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                       {formatCkb(load.shipperTotalCkb)}
                     </strong>{" "}
                     across Shipper → Broker ({(load.brokerFeeBps / 100).toFixed(1)}%) → Carrier.
-                    Funds stay locked until the receiving dock signs delivery.
+                    Funds stay locked until the receiving dock releases its key at delivery.
+                    The key is created on this device; Neto only receives its hash.
                   </p>
                   <Button
                     size="lg"
                     disabled={busyAction !== null}
-                    onClick={() => runAction("dispatch", () => netoApi.dispatchLoad(load.id))}
+                    onClick={() =>
+                      runAction("dispatch", async () => {
+                        const key = await createDockKey(load.id);
+                        return netoApi.dispatchLoad(load.id, key.paymentHash);
+                      })
+                    }
                   >
                     <Lock className="h-4 w-4" />
                     {busyAction === "dispatch" ? "Locking escrow…" : "Lock escrow"}
@@ -378,6 +387,61 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                     </label>
                   </div>
 
+                  <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[13px] font-medium text-[var(--text-primary)]">
+                        Carrier at the door
+                      </div>
+                      <span className="text-[12px] text-[var(--text-muted)]">
+                        Payee: {load.carrierName}
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <input
+                        aria-label="USDOT number of the truck at the door"
+                        value={presentedDot}
+                        onChange={(e) => setPresentedDot(e.target.value)}
+                        className={cn(inputClass, "font-mono sm:max-w-[200px]")}
+                      />
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busyAction !== null}
+                        onClick={() =>
+                          runAction("carrier-check", () => netoApi.carrierCheck(load.id, presentedDot))
+                        }
+                      >
+                        {busyAction === "carrier-check" ? "Checking…" : "Check carrier"}
+                      </Button>
+                      <span className="text-[12px] text-[var(--text-muted)]">
+                        {lastCheck
+                          ? "Try a different DOT to see a double-brokered load caught."
+                          : "Release stays locked until the carrier at the door is checked."}
+                      </span>
+                    </div>
+                    {lastCheck && (
+                      <div
+                        className={cn(
+                          "flex items-start gap-2 text-[13px]",
+                          lastCheck.match
+                            ? "text-[var(--status-success-text)]"
+                            : "text-[var(--status-danger-text)]"
+                        )}
+                      >
+                        {lastCheck.match ? (
+                          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+                        ) : (
+                          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                        )}
+                        <span>
+                          {lastCheck.match
+                            ? `${lastCheck.presentedDot} matches the payee. The dock can release its key.`
+                            : `${lastCheck.presentedDot} is not the payee (${lastCheck.expectedDot}). Possible double-brokered load: the dock keeps its key, so nobody can claim the payment. Reject to refund the shipper.`}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     {load.status === "LOCKED" ? (
                       <>
@@ -387,15 +451,20 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                           onClick={() => runAction("arrive", () => netoApi.arriveAtDock(load.id))}
                         >
                           <Truck className="h-4 w-4" />
-                          {busyAction === "arrive" ? "Checking in…" : "Check in at dock"}
+                          {busyAction === "arrive" ? "Starting clock…" : "Dock: truck at door"}
                         </Button>
                         <Button
                           variant="secondary"
                           size="md"
-                          disabled={busyAction !== null}
+                          disabled={busyAction !== null || !canRelease}
                           onClick={() =>
+                            dockKey &&
                             runAction("reveal", () =>
-                              netoApi.revealPod(load.id, { sealNumber, reeferTempF, inspectorName })
+                              netoApi.revealPod(load.id, dockKey.preimage, {
+                                sealNumber,
+                                reeferTempF,
+                                inspectorName,
+                              })
                             )
                           }
                         >
@@ -407,10 +476,15 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                       <Button
                         size="md"
                         variant="emerald"
-                        disabled={busyAction !== null}
+                        disabled={busyAction !== null || !canRelease}
                         onClick={() =>
+                          dockKey &&
                           runAction("reveal", () =>
-                            netoApi.revealPod(load.id, { sealNumber, reeferTempF, inspectorName })
+                            netoApi.revealPod(load.id, dockKey.preimage, {
+                              sealNumber,
+                              reeferTempF,
+                              inspectorName,
+                            })
                           )
                         }
                       >
@@ -449,7 +523,59 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                       <XCircle className="h-4 w-4" />
                       Reject cargo
                     </Button>
+
+                    {dockKey && (
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        disabled={busyAction !== null || !carrierVerified}
+                        onClick={() => setReleaseQrOpen((v) => !v)}
+                      >
+                        <QrCode className="h-4 w-4 text-[var(--text-secondary)]" />
+                        {releaseQrOpen ? "Hide release QR" : "Release QR for driver"}
+                      </Button>
+                    )}
                   </div>
+
+                  {!dockKey && (
+                    <div className="rounded-[8px] border border-[var(--status-warning-border,var(--border-default))] bg-[var(--bg-elevated)] p-3.5 text-[13px] text-[var(--text-secondary)]">
+                      <span className="font-medium text-[var(--text-primary)]">
+                        This browser is not the receiving dock for this load.
+                      </span>{" "}
+                      The release key exists only on the device that locked it, so payment can be
+                      released from that device only. Neto's server cannot release it either. If the
+                      key is lost, reject the load to refund the shipper, or wait for the hold to
+                      expire (24h), when Fiber refunds it automatically.
+                    </div>
+                  )}
+
+                  {releaseQrOpen && dockKey && carrierVerified && (
+                    <div className="flex flex-col gap-4 rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-4 sm:flex-row sm:items-center">
+                      <div className="shrink-0 rounded-[6px] bg-white p-2.5">
+                        <QRCodeSVG
+                          value={claimUrl(load.id, dockKey.preimage)}
+                          size={168}
+                          level="M"
+                          marginSize={2}
+                          title={`Release key for load ${load.id}`}
+                        />
+                      </div>
+                      <div className="space-y-1.5 text-[13px] text-[var(--text-secondary)]">
+                        <div className="font-medium text-[var(--text-primary)]">
+                          Driver scans this after inspection
+                        </div>
+                        <p>
+                          The code carries the dock's release key. The driver's phone checks it
+                          against the locked payment hash, then the carrier settles: on Neto's hosted
+                          node with one tap, or on its own fnn node.
+                        </p>
+                        <p className="text-[12px] text-[var(--text-muted)]">
+                          The key travels in the link fragment (#), which browsers do not send to
+                          servers.
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
                   {load.lastAttackError && (
                     <div className="rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-3.5 space-y-1 text-[13px]">
@@ -470,7 +596,14 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 text-[15px] font-semibold text-[var(--status-success-text)]">
                       <CheckCircle2 className="h-4 w-4" />
-                      Cleared atomically in {load.settleElapsedMs}ms
+                      {load.settleElapsedMs != null
+                        ? `Cleared atomically in ${load.settleElapsedMs}ms`
+                        : "Settled atomically"}
+                      {load.settledVia === "own-node" && (
+                        <span className="text-[12px] font-normal text-[var(--text-secondary)]">
+                          · carrier's own node
+                        </span>
+                      )}
                     </div>
                     <p className="text-[13px] text-[var(--text-secondary)]">
                       {load.inspection
@@ -699,7 +832,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--text-secondary)]">Secret R</span>
+                <span className="text-[var(--text-secondary)]">Release key R</span>
                 {load.preimageRevealed ? (
                   <button
                     type="button"
@@ -715,7 +848,11 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                   </button>
                 ) : (
                   <span className="text-[var(--text-muted)]">
-                    {load.status === "DRAFT" ? "—" : "Sealed at dock"}
+                    {load.status === "DRAFT"
+                      ? "—"
+                      : dockKey
+                      ? "On this dock device"
+                      : "On the dock's device"}
                   </span>
                 )}
               </div>
@@ -794,9 +931,11 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
               </div>
               <div className="space-y-4 p-5 text-[13px] text-[var(--text-secondary)]">
                 <p>
-                  Release secret <code className="font-mono text-[var(--text-primary)]">R</code>{" "}
-                  without hosted settlement, then run this command against your local{" "}
-                  <code className="font-mono text-[var(--text-primary)]">fnn</code> RPC:
+                  A carrier with its own <code className="font-mono text-[var(--text-primary)]">fnn</code>{" "}
+                  node settles without Neto's hosted node. The hash and key come from the dock's
+                  release QR. The script checks SHA256(R) = H, calls{" "}
+                  <code className="font-mono text-[var(--text-primary)]">settle_invoice</code> on the
+                  carrier's node, then tells Neto so it can write the receipt cell.
                 </p>
 
                 <pre className="rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-elevated)] p-3.5 font-mono text-[12px] text-[var(--text-primary)] overflow-x-auto">
@@ -818,27 +957,6 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                       {copiedId === "cli" ? "Copied" : "Copy command"}
                     </Button>
 
-                    {inFlight && (
-                      <Button
-                        size="sm"
-                        disabled={busyAction !== null}
-                        onClick={async () => {
-                          setBusyAction("release-key");
-                          try {
-                            const res = await netoApi.releaseKeyOnly(load.id);
-                            setOwnNodeHandoff(res.handoff);
-                            onSnapshot(res.state);
-                          } catch (err) {
-                            setActionError((err as Error).message);
-                          } finally {
-                            setBusyAction(null);
-                          }
-                        }}
-                      >
-                        <KeyRound className="h-3.5 w-3.5" />
-                        Release secret R only
-                      </Button>
-                    )}
                   </div>
                   <Button size="sm" variant="ghost" onClick={() => setOwnNodeOpen(false)}>
                     Close

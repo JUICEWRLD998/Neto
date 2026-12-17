@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
+import { createDockKey } from "@/lib/dock-key";
 import { cn, formatCkb, formatUsd, shortHash } from "@/lib/utils";
 import type { LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
 
@@ -103,11 +104,15 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
       .filter((r) => r.source !== "SIMULATED_P1_STUB")
       .reduce((s, r) => s + r.shipperPaidCkb, 0);
     const settledCount = receipts.filter((r) => r.source !== "SIMULATED_P1_STUB").length;
+    // Count each load once: from its on-chain receipt when it has one, otherwise from the
+    // load itself (in flight, or cancelled after detention was already paid).
+    const realReceipts = receipts.filter((r) => r.source !== "SIMULATED_P1_STUB");
+    const receiptLoadIds = new Set(realReceipts.map((r) => r.loadId));
     const liveDetentionCkb =
-      loads.reduce((s, l) => s + l.detentionTotalCkb, 0) +
-      receipts
-        .filter((r) => r.source === "REAL_PUDGE_P0_CELL")
-        .reduce((s, r) => s + r.detentionTotalCkb, 0);
+      realReceipts.reduce((s, r) => s + r.detentionTotalCkb, 0) +
+      loads
+        .filter((l) => !receiptLoadIds.has(l.id))
+        .reduce((s, l) => s + l.detentionTotalCkb, 0);
 
     return {
       activeEscrowCkb,
@@ -152,9 +157,14 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
         brokerFeeBps: Math.round(brokerFeePct * 100),
         freeTimeSec,
         detentionRateCkbPerTick: 0.5,
-        dispatchImmediately: dispatchNow,
       });
       onSnapshot(res.state);
+      if (dispatchNow) {
+        // The dock's release key is created on this device; the server gets only its hash.
+        const key = await createDockKey(res.load.id);
+        const locked = await netoApi.dispatchLoad(res.load.id, key.paymentHash);
+        onSnapshot(locked.state);
+      }
       setDrawerOpen(false);
       navigate(`/live?load=${res.load.id}`);
     } catch (err) {

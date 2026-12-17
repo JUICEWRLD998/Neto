@@ -51,30 +51,34 @@ export const netoApi = {
     if (!res.ok) throw new Error(data.error ?? `Verification failed (${res.status})`);
     return data as VerifiedOnChainPodCell;
   },
-  dispatchLoad: (id: string) =>
-    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/dispatch`),
+  /** paymentHash is H = SHA256(R) from the dock's device. The server never receives R here. */
+  dispatchLoad: (id: string, paymentHash: string) =>
+    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/dispatch`, {
+      paymentHash,
+    }),
+  carrierCheck: (id: string, dot: string) =>
+    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/carrier-check`, { dot }),
   simulateBrokerAttack: (id: string) =>
     postJson<{ rejected: true; error: string; state: SystemSnapshot }>(
       `/api/loads/${id}/attack-broker`
     ),
   arriveAtDock: (id: string) =>
     postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/arrive-dock`),
+  /** The dock (or the driver who scanned its QR) presents R; Neto's hosted carrier node settles. */
   revealPod: (
     id: string,
+    preimage: string,
     inspection?: { sealNumber?: string; reeferTempF?: string; inspectorName?: string; notes?: string }
   ) =>
-    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/reveal-pod`, inspection),
-  releaseKeyOnly: (id: string) =>
-    postJson<{
-      handoff: {
-        loadId: string;
-        paymentHash: string;
-        preimage: string;
-        carrierNetCkb: number;
-        cliCommand: string;
-      };
-      state: SystemSnapshot;
-    }>(`/api/loads/${id}/release-key-only`),
+    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/reveal-pod`, {
+      preimage,
+      ...inspection,
+    }),
+  /** The carrier already settled on its own node; Neto checks R and records the receipt. */
+  settledOwnNode: (id: string, preimage: string) =>
+    postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/settled-own-node`, {
+      preimage,
+    }),
   rejectLoad: (id: string, rejection?: { reason?: string; inspectorName?: string }) =>
     postJson<{ load: LoadRecord; state: SystemSnapshot }>(`/api/loads/${id}/reject-load`, rejection),
   resetLoad: (id: string) =>

@@ -10,12 +10,13 @@ export function Home() {
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center">
           <div className="lg:col-span-5">
             <h1 className="text-[clamp(2.25rem,4vw,3.35rem)] font-semibold leading-[1.06] tracking-[-0.032em] text-[var(--text-primary)]">
-              Instant freight settlement at the dock.
+              Freight payment only the dock can release.
             </h1>
 
             <p className="mt-5 max-w-[44ch] text-[16px] leading-[1.6] text-[var(--text-secondary)]">
-              Lock brokered spot loads on a three-hop Fiber route with zero broker custody, stream
-              dock detention per minute, and settle with an immutable CKB receipt.
+              Lock a brokered load on a three-hop Fiber route that nobody can claim until the
+              receiving dock releases its key. Detention streams to the carrier by the minute, and
+              every settlement leaves a receipt on CKB.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -34,7 +35,7 @@ export function Home() {
 
             <div className="mt-10 grid grid-cols-3 gap-6 border-t border-[var(--border-subtle)] pt-6 tabular-nums">
               <div>
-                <div className="text-xl font-semibold text-[var(--text-primary)]">110ms</div>
+                <div className="text-xl font-semibold text-[var(--text-primary)]">&lt;200ms</div>
                 <div className="mt-0.5 text-[13px] text-[var(--text-muted)]">POD clearing</div>
               </div>
               <div>
@@ -79,7 +80,7 @@ export function Home() {
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-[#090A0D]/75 px-2.5 py-0.5 font-medium text-[#86EFAC] backdrop-blur-sm">
                     <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
-                    Settled atomically · 110ms
+                    Settled atomically · 122ms on testnet
                   </span>
                 </div>
               </div>
@@ -172,8 +173,8 @@ export function Home() {
                 Settle at the dock and archive on CKB
               </h3>
               <p className="text-[14px] leading-relaxed text-[var(--text-secondary)]">
-                Signing delivery reveals the dock secret, paying carrier and broker atomically in
-                ~110ms and minting an FMCSA 49 CFR § 371.3 receipt cell.
+                Signing delivery releases the dock's key, paying carrier and broker atomically in
+                under 200ms (122–156ms measured on Pudge testnet) and writing a receipt cell on CKB.
               </p>
             </div>
           </div>
@@ -214,7 +215,7 @@ export function Home() {
                       30–60 days
                     </td>
                     <td className="px-4 py-3.5 text-right font-medium text-[var(--status-success-text)]">
-                      110ms at dock
+                      &lt;200ms at the dock
                     </td>
                   </tr>
                   <tr>

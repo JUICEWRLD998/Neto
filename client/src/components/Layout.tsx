@@ -36,7 +36,7 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
   const { theme, toggleTheme } = useTheme();
 
   const isLanding = pathname === "/";
-  const isPassView = pathname.startsWith("/loads/");
+  const isPassView = pathname.startsWith("/loads/") || pathname.startsWith("/claim/");
   const isLive = snapshot?.engineMode === "LIVE_FIBER_TESTNET";
 
   const statusDotClass = !snapshot
@@ -54,6 +54,19 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
     : isLive
     ? "Pudge Testnet"
     : "Sandbox mode";
+
+  // A hosted copy without fnn nodes runs in replay mode. Say so where nobody can miss it.
+  const replayBanner =
+    snapshot && !isLive ? (
+      <div
+        role="status"
+        className="border-b border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-2 text-center text-[12.5px] text-[var(--status-warning-text)]"
+      >
+        <strong className="font-semibold">Replay mode:</strong> this copy is not connected to Fiber nodes,
+        so payments are simulated. The live Pudge testnet runs and their transactions are in the README and
+        the demo video.
+      </div>
+    ) : null;
 
   const ThemeToggleButton = ({ compact = false }: { compact?: boolean }) => (
     <button
@@ -141,6 +154,7 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
           </div>
         </header>
 
+        {replayBanner}
         <main className="flex-1">{children}</main>
 
         {isLanding && (
@@ -284,7 +298,10 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 min-w-0">{children}</main>
+      <main className="flex-1 min-w-0">
+        {replayBanner}
+        {children}
+      </main>
     </div>
   );
 }

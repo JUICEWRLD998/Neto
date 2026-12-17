@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -13,7 +13,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { QRCodeSVG } from "qrcode.react";
 import { netoApi } from "@/lib/api";
+import { claimUrl, createDockKey, getDockKey } from "@/lib/dock-key";
 import { cn, formatCkb, formatUsd, shortHash } from "@/lib/utils";
 import type { SystemSnapshot } from "@/types";
 
@@ -24,67 +26,15 @@ interface LoadRoleViewProps {
 
 type RoleTab = "shipper" | "broker" | "carrier" | "dock";
 
-function DockQrPass({ seed, label }: { seed: string; label: string }) {
-  const cells = useMemo(() => {
-    const size = 21;
-    const grid: boolean[][] = Array.from({ length: size }, () =>
-      Array.from({ length: size }, () => false)
-    );
-    const drawFinder = (r0: number, c0: number) => {
-      for (let r = 0; r < 7; r++) {
-        for (let c = 0; c < 7; c++) {
-          const border = r === 0 || r === 6 || c === 0 || c === 6;
-          const inner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-          grid[r0 + r][c0 + c] = border || inner;
-        }
-      }
-    };
-    drawFinder(0, 0);
-    drawFinder(0, size - 7);
-    drawFinder(size - 7, 0);
-
-    let h = 2166136261;
-    for (let i = 0; i < seed.length; i++) {
-      h ^= seed.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    for (let r = 0; r < size; r++) {
-      for (let c = 0; c < size; c++) {
-        if ((r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8)) continue;
-        h ^= (r * 31 + c * 17) & 0xff;
-        h = Math.imul(h, 16777619);
-        grid[r][c] = (h >>> 28) % 2 === 0;
-      }
-    }
-    return grid;
-  }, [seed]);
-
+function QrPass({ value, label, hint }: { value: string; label: string; hint: string }) {
   return (
     <div className="flex items-center gap-4 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
-      <div className="shrink-0 rounded-[6px] border border-[var(--border-subtle)] bg-white p-2">
-        <svg
-          viewBox="0 0 21 21"
-          className="h-20 w-20"
-          shapeRendering="crispEdges"
-          role="img"
-          aria-label={label}
-        >
-          <rect width="21" height="21" fill="#ffffff" />
-          {cells.map((row, r) =>
-            row.map((on, c) =>
-              on ? <rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#090A0D" /> : null
-            )
-          )}
-        </svg>
+      <div className="shrink-0 rounded-[6px] bg-white p-2">
+        <QRCodeSVG value={value} size={112} level="M" marginSize={2} title={label} />
       </div>
       <div className="min-w-0 space-y-1 text-[13px]">
         <div className="font-medium text-[var(--text-primary)]">{label}</div>
-        <p className="text-[12px] text-[var(--text-secondary)]">
-          Scan at receiving bay to record arrival or release payment.
-        </p>
-        <div className="font-mono text-[12px] text-[var(--text-muted)] truncate">
-          <code>{shortHash(seed, 12, 6)}</code>
-        </div>
+        <p className="text-[12px] text-[var(--text-secondary)]">{hint}</p>
       </div>
     </div>
   );
@@ -95,6 +45,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
   const [role, setRole] = useState<RoleTab>("carrier");
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [doorDot, setDoorDot] = useState("");
 
   if (!snapshot) {
     return (
@@ -106,6 +57,10 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
 
   const load = snapshot.loads.find((l) => l.id === id) ?? snapshot.loads[0];
   const inFlight = ["LOCKED", "AT_DOCK", "DETENTION"].includes(load.status);
+  const atDock = load.status === "AT_DOCK" || load.status === "DETENTION";
+  const dockKey = load.paymentHash ? getDockKey(load.id, load.paymentHash) : null;
+  const carrierBlocked = !!load.carrierCheck && !load.carrierCheck.match;
+  const carrierVerified = !!load.carrierCheck && load.carrierCheck.match;
 
   const run = async (fn: () => Promise<{ state: SystemSnapshot }>) => {
     setBusy(true);
@@ -204,11 +159,67 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
         </CardHeader>
 
         <CardContent className="space-y-4">
-          {(role === "carrier" || role === "dock") && (
-            <DockQrPass
-              seed={`${load.id}:${load.paymentHash ?? "draft"}:${role}`}
-              label={role === "carrier" ? "Driver check-in pass" : "Dock POD scan pass"}
+          {role === "carrier" && (
+            <QrPass
+              value={`${window.location.origin}/loads/${encodeURIComponent(load.id)}`}
+              label="Load pass"
+              hint="Show at the gate. It opens this load on the dock's screen. After inspection, scan the dock's release code to get paid."
             />
+          )}
+
+          {role === "dock" && atDock && dockKey && (
+            <form
+              className="space-y-2 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3.5 py-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (doorDot.trim()) void run(() => netoApi.carrierCheck(load.id, doorDot.trim()));
+              }}
+            >
+              <label htmlFor="door-dot" className="block text-[13px] font-medium text-[var(--text-primary)]">
+                Carrier at the door
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="door-dot"
+                  value={doorDot}
+                  onChange={(e) => setDoorDot(e.target.value)}
+                  placeholder="USDOT on the truck, e.g. 3910421"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  className="min-w-0 flex-1 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface,transparent)] px-3 py-2 font-mono text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                />
+                <Button type="submit" size="md" variant="secondary" disabled={busy || !doorDot.trim()}>
+                  Check
+                </Button>
+              </div>
+              <p className="text-[12px] text-[var(--text-secondary)]">
+                {carrierVerified
+                  ? `${load.carrierCheck!.presentedDot} matches the payee. You can release the key.`
+                  : "Release stays locked until the USDOT number on the truck matches the payee carrier."}
+              </p>
+            </form>
+          )}
+
+          {role === "dock" && inFlight && dockKey && carrierVerified && (
+            <QrPass
+              value={claimUrl(load.id, dockKey.preimage)}
+              label="Release code (show after inspection)"
+              hint="Carries this dock's release key. The driver scans it and the carrier settles. Only this device holds the key."
+            />
+          )}
+
+          {role === "dock" && inFlight && !dockKey && (
+            <div className="rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-[13px] text-[var(--text-secondary)]">
+              This device does not hold the release key for this load. Only the device that locked it
+              can release payment.
+            </div>
+          )}
+
+          {role === "dock" && carrierBlocked && (
+            <div className="rounded-[6px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-[13px] text-[var(--status-danger-text)]">
+              Carrier at the door ({load.carrierCheck!.presentedDot}) is not the payee (
+              {load.carrierCheck!.expectedDot}). Key withheld. Re-check the carrier or reject the load.
+            </div>
           )}
 
           {load.status === "DETENTION" && (
@@ -225,7 +236,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
             <div className="flex items-center justify-between rounded-[6px] border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-3.5 py-2.5 text-[13px] text-[var(--status-success-text)] tabular-nums">
               <span className="flex items-center gap-1.5 font-medium">
                 <CheckCircle2 className="h-4 w-4" />
-                Cleared in {load.settleElapsedMs}ms
+                {load.settleElapsedMs != null ? `Cleared in ${load.settleElapsedMs}ms` : "Settled"}
               </span>
               <Link to="/receipts" className="underline underline-offset-2">
                 Receipt →
@@ -266,7 +277,12 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
               size="lg"
               className="w-full"
               disabled={load.status !== "DRAFT" || busy}
-              onClick={() => run(() => netoApi.dispatchLoad(load.id))}
+              onClick={() =>
+                run(async () => {
+                  const key = await createDockKey(load.id);
+                  return netoApi.dispatchLoad(load.id, key.paymentHash);
+                })
+              }
             >
               <Lock className="h-4 w-4" />
               Lock escrow ({formatCkb(load.shipperTotalCkb)})
@@ -287,33 +303,48 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
           )}
 
           {role === "carrier" && (
-            <Button
-              size="lg"
-              className="w-full"
-              disabled={load.status !== "LOCKED" || busy}
-              onClick={() => run(() => netoApi.arriveAtDock(load.id))}
-            >
+            <Button size="lg" variant="secondary" className="w-full" disabled>
               <Truck className="h-4 w-4" />
               {load.status === "AT_DOCK"
                 ? `Free time: 00:${String(load.freeTimeRemainingSec).padStart(2, "0")}`
                 : load.status === "DETENTION"
-                ? "Detention streaming"
-                : "Check in at dock"}
+                ? `Detention paid: +${formatCkb(load.detentionTotalCkb)}`
+                : load.status === "LOCKED"
+                ? "In escrow · dock starts the clock"
+                : load.status === "SETTLED"
+                ? "Paid"
+                : load.status === "CANCELLED"
+                ? "Cancelled"
+                : "Waiting for shipper"}
             </Button>
           )}
 
           {role === "dock" && (
             <>
-              <Button
-                size="lg"
-                variant="emerald"
-                className="flex-1"
-                disabled={!inFlight || busy}
-                onClick={() => run(() => netoApi.revealPod(load.id))}
-              >
-                <KeyRound className="h-4 w-4" />
-                Sign POD &amp; release
-              </Button>
+              {load.status === "LOCKED" ? (
+                <Button
+                  size="lg"
+                  className="flex-1"
+                  disabled={busy}
+                  onClick={() => run(() => netoApi.arriveAtDock(load.id))}
+                >
+                  <Truck className="h-4 w-4" />
+                  Truck at door
+                </Button>
+              ) : (
+                <Button
+                  size="lg"
+                  variant="emerald"
+                  className="flex-1"
+                  disabled={!atDock || !dockKey || !carrierVerified || busy}
+                  onClick={() =>
+                    dockKey && run(() => netoApi.revealPod(load.id, dockKey.preimage))
+                  }
+                >
+                  <KeyRound className="h-4 w-4" />
+                  Sign POD &amp; release
+                </Button>
+              )}
               <Button
                 size="lg"
                 variant="dangerOutline"
