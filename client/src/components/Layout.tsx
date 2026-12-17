@@ -9,6 +9,7 @@ import {
   Moon,
   Package,
   PiggyBank,
+  ShieldCheck,
   Sun,
   X,
 } from "lucide-react";
@@ -31,6 +32,7 @@ const APP_NAV = [
   { to: "/treasury", label: "Treasury", icon: Landmark },
   { to: "/receipts", label: "Receipts", icon: FileCheck2 },
   { to: "/money", label: "Money", icon: PiggyBank },
+  { to: "/security", label: "Security", icon: ShieldCheck },
   { to: "/developers", label: "Developers", icon: Code2 },
 ];
 

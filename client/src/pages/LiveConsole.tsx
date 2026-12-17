@@ -514,18 +514,6 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                     )}
 
                     <Button
-                      variant="secondary"
-                      size="md"
-                      disabled={busyAction !== null}
-                      onClick={() =>
-                        runAction("attack", () => netoApi.simulateBrokerAttack(load.id))
-                      }
-                    >
-                      <ShieldCheck className="h-4 w-4 text-[var(--text-secondary)]" />
-                      {busyAction === "attack" ? "Testing…" : "Test broker lock"}
-                    </Button>
-
-                    <Button
                       variant="dangerOutline"
                       size="md"
                       disabled={busyAction !== null}

@@ -13,6 +13,7 @@ import { LoadRoleView } from "@/pages/LoadRoleView";
 import { Receipts } from "@/pages/Receipts";
 import { Treasury } from "@/pages/Treasury";
 import NotFound from "@/pages/NotFound";
+import { SecurityProof } from "@/pages/SecurityProof";
 
 export default function App() {
   const { snapshot, setSnapshot, connected, error, refresh } = useNetoStream();
@@ -50,6 +51,7 @@ export default function App() {
           <Route path="/money" element={<Money snapshot={snapshot} />} />
           <Route path="/passport/:dot" element={<Passport snapshot={snapshot} />} />
           <Route path="/developers" element={<Developers />} />
+          <Route path="/security" element={<SecurityProof snapshot={snapshot} onSnapshot={setSnapshot} />} />
           <Route path="*" element={<NotFound />} />
           <Route
             path="/claim/:id"
