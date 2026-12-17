@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { getToken, ingestDockInvite, netoApi } from "@/lib/api";
 import { claimUrl, createDockKey, getDockKey } from "@/lib/dock-key";
-import { cn, formatCkb, shortHash } from "@/lib/utils";
+import { cn, formatAmount, shortHash } from "@/lib/utils";
 import type { LoadRecord, SystemSnapshot } from "@/types";
 
 interface DockPageProps {
@@ -222,7 +222,7 @@ export function DockPage({ snapshot, onSnapshot }: DockPageProps) {
                   Cargo rejected
                 </div>
                 <p className="text-[13px] text-[var(--text-secondary)]">
-                  The shipper's escrow of {formatCkb(load.shipperTotalCkb)} was unlocked
+                  The shipper's escrow of {formatAmount(load.shipperTotalCkb, load.asset)} was unlocked
                   {load.cancelElapsedMs != null ? ` in ${load.cancelElapsedMs} ms` : ""}. Nothing more
                   to do on this load.
                 </p>
@@ -315,7 +315,7 @@ export function DockPage({ snapshot, onSnapshot }: DockPageProps) {
               state={status !== "DRAFT" ? "done" : waitingForLock ? "current" : "todo"}
               summary={
                 status !== "DRAFT"
-                  ? `Escrow of ${formatCkb(load.shipperTotalCkb)} is locked to your key.`
+                  ? `Escrow of ${formatAmount(load.shipperTotalCkb, load.asset)} is locked to your key.`
                   : undefined
               }
             >
@@ -371,7 +371,7 @@ export function DockPage({ snapshot, onSnapshot }: DockPageProps) {
                       ? `Detention, ${load.detentionTicksCount} ticks`
                       : `Free time, ${load.freeTimeRemainingSec} s left`}
                   </span>
-                  {status === "DETENTION" && <strong>+{formatCkb(load.detentionTotalCkb)}</strong>}
+                  {status === "DETENTION" && <strong>+{formatAmount(load.detentionTotalCkb, load.asset)}</strong>}
                 </div>
               )}
               <form

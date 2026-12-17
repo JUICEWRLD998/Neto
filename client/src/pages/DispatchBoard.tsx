@@ -6,8 +6,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
-import { cn, formatCkb, shortHash } from "@/lib/utils";
-import type { LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
+import { Totals } from "@/components/Totals";
+import { addToTotals, assetName, cn, formatAmount, shortHash, type AssetTotals } from "@/lib/utils";
+import type { Asset, LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
 
 interface DispatchBoardProps {
   snapshot: SystemSnapshot | null;
@@ -54,6 +55,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
   const [destination, setDestination] = useState("");
   const [equipment, setEquipment] = useState("");
   const [dockName, setDockName] = useState("");
+  const [asset, setAsset] = useState<Asset>("CKB");
   const [carrierNetCkb, setCarrierNetCkb] = useState<number | "">("");
   const [brokerFeePct, setBrokerFeePct] = useState<number | "">("");
   const [carrierAddress, setCarrierAddress] = useState("");
@@ -64,28 +66,31 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
   const receipts = snapshot?.receipts ?? [];
 
   const metrics = useMemo(() => {
-    const activeEscrowCkb = loads
-      .filter((l) => ["LOCKED", "AT_DOCK", "DETENTION"].includes(l.status))
-      .reduce((s, l) => s + l.shipperTotalCkb, 0);
-    const settledVolumeCkb = receipts
-      .filter((r) => r.source !== "SIMULATED_P1_STUB")
-      .reduce((s, r) => s + r.shipperPaidCkb, 0);
+    // Every total is kept per asset, so CKB and nUSD never share a number.
+    const activeEscrow: AssetTotals = {};
+    for (const l of loads) {
+      if (["LOCKED", "AT_DOCK", "DETENTION"].includes(l.status)) addToTotals(activeEscrow, l.asset, l.shipperTotalCkb);
+    }
+    const settledVolume: AssetTotals = {};
+    for (const r of receipts) {
+      if (r.source !== "SIMULATED_P1_STUB") addToTotals(settledVolume, r.asset, r.shipperPaidCkb);
+    }
     const settledCount = receipts.filter((r) => r.source !== "SIMULATED_P1_STUB").length;
     // Count each load once: from its on-chain receipt when it has one, otherwise from the
     // load itself (in flight, or cancelled after detention was already paid).
     const realReceipts = receipts.filter((r) => r.source !== "SIMULATED_P1_STUB");
     const receiptLoadIds = new Set(realReceipts.map((r) => r.loadId));
-    const liveDetentionCkb =
-      realReceipts.reduce((s, r) => s + r.detentionTotalCkb, 0) +
-      loads
-        .filter((l) => !receiptLoadIds.has(l.id))
-        .reduce((s, l) => s + l.detentionTotalCkb, 0);
+    const liveDetention: AssetTotals = {};
+    for (const r of realReceipts) addToTotals(liveDetention, r.asset, r.detentionTotalCkb);
+    for (const l of loads) {
+      if (!receiptLoadIds.has(l.id)) addToTotals(liveDetention, l.asset, l.detentionTotalCkb);
+    }
 
     return {
-      activeEscrowCkb,
-      settledVolumeCkb,
+      activeEscrow,
+      settledVolume,
       settledCount,
-      liveDetentionCkb,
+      liveDetention,
     };
   }, [loads, receipts]);
 
@@ -110,8 +115,10 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
 
   const netNum = Number(carrierNetCkb) || 0;
   const feeNum = Number(brokerFeePct) || 0;
-  const previewBrokerFee = Number(((netNum * feeNum) / 100).toFixed(2));
-  const previewTotalLock = Number((netNum + previewBrokerFee).toFixed(2));
+  const previewDigits = asset === "nUSD" ? 6 : 2;
+  const previewBrokerFee = Number(((netNum * feeNum) / 100).toFixed(previewDigits));
+  const previewTotalLock = Number((netNum + previewBrokerFee).toFixed(previewDigits));
+  const nusdAvailable = (snapshot?.assets ?? ["CKB"]).includes("nUSD");
 
   const handleCreateLoad = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,6 +135,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
         destination: destination.trim(),
         equipment: equipment.trim(),
         dockName: dockName.trim(),
+        asset,
         carrierNetCkb: netNum,
         brokerFeeBps: Math.round(feeNum * 100),
         ...(carrierAddress.trim() ? { carrierAddress: carrierAddress.trim() } : {}),
@@ -172,7 +180,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
         <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div className="text-[12px] text-[var(--text-secondary)]">Settled volume</div>
           <div className="mt-1.5 text-xl font-semibold text-[var(--text-primary)]">
-            {formatCkb(metrics.settledVolumeCkb)}
+            <Totals totals={metrics.settledVolume} />
           </div>
           <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
             {metrics.settledCount} on-chain receipts
@@ -182,15 +190,15 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
         <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div className="text-[12px] text-[var(--text-secondary)]">In escrow</div>
           <div className="mt-1.5 text-xl font-semibold text-[var(--text-primary)]">
-            {formatCkb(metrics.activeEscrowCkb)}
+            <Totals totals={metrics.activeEscrow} />
           </div>
-          <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">0 CKB broker custody</div>
+          <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">Zero broker custody</div>
         </div>
 
         <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div className="text-[12px] text-[var(--text-secondary)]">Detention paid</div>
           <div className="mt-1.5 text-xl font-semibold text-[var(--text-primary)]">
-            {formatCkb(metrics.liveDetentionCkb)}
+            <Totals totals={metrics.liveDetention} />
           </div>
           <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">Direct to carrier</div>
         </div>
@@ -269,7 +277,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                     <div className="flex items-center justify-between gap-3 text-[12px] tabular-nums text-[var(--text-muted)]">
                       <span>{load.equipment}</span>
                       <span className="font-medium text-[var(--text-secondary)]">
-                        {formatCkb(load.carrierNetCkb)}
+                        {formatAmount(load.carrierNetCkb, load.asset)}
                       </span>
                     </div>
                   </Link>
@@ -317,16 +325,16 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                       <div className="text-[12px] text-[var(--text-muted)]">{load.equipment}</div>
                     </td>
                     <td className="px-5 py-3.5 text-right font-medium text-[var(--text-primary)]">
-                      {formatCkb(load.carrierNetCkb)}
+                      {formatAmount(load.carrierNetCkb, load.asset)}
                     </td>
                     <td className="px-5 py-3.5 text-right text-[var(--text-primary)]">
-                      {formatCkb(load.brokerFeeCkb)}
+                      {formatAmount(load.brokerFeeCkb, load.asset)}
                       <div className="text-[12px] text-[var(--text-muted)]">
                         {(load.brokerFeeBps / 100).toFixed(1)}%
                       </div>
                     </td>
                     <td className="px-5 py-3.5 text-right text-[var(--text-secondary)]">
-                      {load.detentionTotalCkb > 0 ? `+${formatCkb(load.detentionTotalCkb)}` : "—"}
+                      {load.detentionTotalCkb > 0 ? `+${formatAmount(load.detentionTotalCkb, load.asset)}` : "—"}
                     </td>
                     <td className="px-5 py-3.5">
                       <div className="flex flex-col items-start gap-1">
@@ -504,16 +512,34 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                   </label>
                 </div>
 
+                <label className="block space-y-1">
+                  <span className="text-[12px] text-[var(--text-secondary)]">Settle in</span>
+                  <select
+                    value={asset}
+                    onChange={(e) => setAsset(e.target.value as Asset)}
+                    className={inputClass}
+                  >
+                    <option value="CKB">{assetName("CKB")}</option>
+                    <option value="nUSD" disabled={!nusdAvailable}>
+                      {`${assetName("nUSD")}${nusdAvailable ? "" : " (channels not open on this server)"}`}
+                    </option>
+                  </select>
+                  <span className="block text-[12px] text-[var(--text-muted)]">
+                    nUSD is a test stablecoin issued on Pudge for this project; production would use a real
+                    USD stablecoin issued as a UDT on CKB.
+                  </span>
+                </label>
+
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="space-y-1">
                     <span className="text-[12px] text-[var(--text-secondary)]">
-                      Carrier pay (CKB)
+                      Carrier pay ({asset})
                     </span>
                     <input
                       type="number"
                       min={1}
-                      max={250}
-                      step={1}
+                      max={asset === "nUSD" ? 5000 : 250}
+                      step={asset === "nUSD" ? 0.01 : 1}
                       required
                       value={carrierNetCkb}
                       onChange={(e) => setCarrierNetCkb(e.target.value === "" ? "" : Number(e.target.value))}
@@ -565,11 +591,12 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--text-muted)]">Rate (CKB per hour)</span>
+                      <span className="text-[11px] text-[var(--text-muted)]">Rate ({asset} per hour)</span>
                       <input
                         type="number"
                         min={0}
-                        step={1}
+                        max={600}
+                        step={asset === "nUSD" ? 0.01 : 1}
                         required
                         value={detentionRateCkbPerHour}
                         onChange={(e) => setDetentionRateCkbPerHour(e.target.value === "" ? "" : Number(e.target.value))}
@@ -582,18 +609,18 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                 <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 space-y-1.5 tabular-nums">
                   <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>Carrier net</span>
-                    <span className="text-[var(--text-primary)]">{formatCkb(netNum)}</span>
+                    <span className="text-[var(--text-primary)]">{formatAmount(netNum, asset)}</span>
                   </div>
                   <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>Broker fee ({feeNum.toFixed(1)}%)</span>
                     <span className="text-[var(--text-primary)]">
-                      +{formatCkb(previewBrokerFee)}
+                      +{formatAmount(previewBrokerFee, asset)}
                     </span>
                   </div>
                   <div className="flex justify-between border-t border-[var(--border-default)] pt-1.5 font-medium text-[var(--text-primary)]">
                     <span>Total escrow</span>
                     <span>
-                      {formatCkb(previewTotalLock)}
+                      {formatAmount(previewTotalLock, asset)}
                     </span>
                   </div>
                 </div>

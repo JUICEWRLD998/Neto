@@ -1,3 +1,9 @@
+/**
+ * What a load settles in: CKB, or nUSD, a test stablecoin issued on Pudge for this project.
+ * Amount fields named "...Ckb" are in whole units of the record's own asset (names kept for the API).
+ */
+export type Asset = "CKB" | "nUSD";
+
 export type LoadStatus =
   | "DRAFT"
   | "LOCKED"
@@ -51,6 +57,7 @@ export interface LoadRecord {
   brokerName: string;
   carrierName: string;
   dockName: string;
+  asset: Asset;
   carrierNetCkb: number;
   brokerFeeBps: number;
   brokerFeeCkb: number;
@@ -93,6 +100,7 @@ export interface LoadRecord {
 
 export interface ChannelSnapshot {
   id: string;
+  asset: Asset;
   label: string;
   from: PartyRole;
   to: PartyRole;
@@ -111,6 +119,7 @@ export interface PodReceipt {
   id: string;
   loadId: string;
   corridor: string;
+  asset: Asset;
   proto: string;
   paymentHash: string;
   preimage: string;
@@ -167,6 +176,8 @@ export interface VerifiedOnChainPodCell {
     proto: string;
     loadId: string;
     corridor: string;
+    /** Missing on cells minted before nUSD; the server fills in CKB. */
+    asset?: Asset;
     paymentHash: string;
     preimage: string;
     podHash?: string;
@@ -195,6 +206,8 @@ export interface NodeSummary {
 export interface SystemSnapshot {
   engineMode: "P1_SANDBOX_STUB" | "LIVE_FIBER_TESTNET";
   engineLabel: string;
+  /** Assets this server can settle right now. CKB is always there; nUSD needs its three channels open. */
+  assets: Asset[];
   network: string;
   demoClockLabel: string;
   /** False on a public server: attack tests, resets and channel rebalancing are switched off. */
@@ -231,13 +244,16 @@ export interface PassportData {
   legalName: string | null;
   fmcsa: FmcsaRecord | null;
   loadsDelivered: number;
+  /** CKB loads only; other assets are never added in, see byAsset. */
   totalFreightCkb: number;
   detentionEarnedCkb: number;
+  byAsset: { asset: Asset; loadsDelivered: number; freight: number; detention: number }[];
   avgSettleMs: number | null;
   ownNodeSettles: number;
   receipts: {
     loadId: string;
     corridor: string;
+    asset: Asset;
     txHash: string;
     explorerUrl: string;
     settledAt: string;

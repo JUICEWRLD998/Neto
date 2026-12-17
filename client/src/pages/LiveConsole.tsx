@@ -22,7 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { dockInviteUrl, getToken, netoApi } from "@/lib/api";
-import { cn, formatCkb, shortHash } from "@/lib/utils";
+import { cn, formatAmount, shortHash } from "@/lib/utils";
 import type { LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
 
 interface LiveConsoleProps {
@@ -290,7 +290,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                     <p className="max-w-[48ch] text-[14px] text-[var(--text-secondary)]">
                       Lock{" "}
                       <strong className="text-[var(--text-primary)]">
-                        {formatCkb(load.shipperTotalCkb)}
+                        {formatAmount(load.shipperTotalCkb, load.asset)}
                       </strong>{" "}
                       across Shipper → Broker ({(load.brokerFeeBps / 100).toFixed(1)}%) → Carrier. The
                       dock makes the release key on its own phone and sends Neto only the hash, so
@@ -394,7 +394,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                             : `${load.detentionTicksCount} ticks`}
                         </span>
                         <strong className="font-semibold text-[var(--status-warning-text)]">
-                          +{formatCkb(load.detentionTotalCkb)}
+                          +{formatAmount(load.detentionTotalCkb, load.asset)}
                         </strong>
                       </div>
                     </div>
@@ -510,7 +510,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
 
               {load.status === "CANCELLED" && (
                 <div className="text-[14px] text-[var(--text-secondary)]">
-                  Cargo rejected at dock. Shipper escrow ({formatCkb(load.shipperTotalCkb)})
+                  Cargo rejected at dock. Shipper escrow ({formatAmount(load.shipperTotalCkb, load.asset)})
                   unlocked in{" "}
                   <strong className="text-[var(--text-primary)]">{load.cancelElapsedMs}ms</strong>.
                 </div>
@@ -533,7 +533,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                   </div>
                   <div className="text-right">
                     <div className="font-medium text-[var(--text-primary)]">
-                      {formatCkb(load.carrierNetCkb)}
+                      {formatAmount(load.carrierNetCkb, load.asset)}
                     </div>
                   </div>
                 </div>
@@ -544,12 +544,12 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                       Broker hop fee ({(load.brokerFeeBps / 100).toFixed(1)}%)
                     </div>
                     <div className="text-[12px] text-[var(--text-muted)]">
-                      {load.brokerName} · 0 CKB custody
+                      {load.brokerName} · 0 {load.asset} custody
                     </div>
                   </div>
                   <div className="text-right">
                     <div className="font-medium text-[var(--text-primary)]">
-                      {formatCkb(load.brokerFeeCkb)}
+                      {formatAmount(load.brokerFeeCkb, load.asset)}
                     </div>
                   </div>
                 </div>
@@ -563,7 +563,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                   </div>
                   <div className="text-right">
                     <div className="font-medium text-[var(--text-primary)]">
-                      {formatCkb(load.detentionTotalCkb)}
+                      {formatAmount(load.detentionTotalCkb, load.asset)}
                     </div>
                   </div>
                 </div>
@@ -571,7 +571,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                 <div className="flex items-center justify-between bg-[var(--bg-elevated)] px-5 py-3.5 font-semibold">
                   <span className="text-[var(--text-primary)]">Shipper total escrow</span>
                   <span className="text-[var(--text-primary)]">
-                    {formatCkb(load.shipperTotalCkb)}
+                    {formatAmount(load.shipperTotalCkb, load.asset)}
                   </span>
                 </div>
               </div>
@@ -629,19 +629,19 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                 {
                   role: "Shipper",
                   name: load.shipperName,
-                  meta: formatCkb(load.shipperTotalCkb),
+                  meta: formatAmount(load.shipperTotalCkb, load.asset),
                   active: inFlight || load.status === "SETTLED",
                 },
                 {
                   role: "Broker relay",
                   name: load.brokerName,
-                  meta: "0 CKB custody",
+                  meta: `0 ${load.asset} custody`,
                   active: inFlight || load.status === "SETTLED",
                 },
                 {
                   role: "Carrier",
                   name: load.carrierName,
-                  meta: formatCkb(load.carrierNetCkb),
+                  meta: formatAmount(load.carrierNetCkb, load.asset),
                   active: load.status === "SETTLED",
                 },
                 {
@@ -753,7 +753,11 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                 Manage channels
               </Link>
             </div>
-            <ChannelStrip channels={snapshot.channels} loadStatus={load.status} compact />
+            <ChannelStrip
+              channels={snapshot.channels.filter((c) => c.asset === load.asset)}
+              loadStatus={load.status}
+              compact
+            />
           </div>
         </div>
       </div>

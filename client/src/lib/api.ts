@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
+  Asset,
   FmcsaRecord,
   LoadRecord,
   LoadTokens,
@@ -202,6 +203,8 @@ export const netoApi = {
     /** USDOT of the payee carrier; the server adds it to carrierName. */
     carrierDot?: string;
     dockName: string;
+    /** "CKB" when left out. Every amount below is in whole units of it. */
+    asset?: Asset;
     carrierNetCkb: number;
     brokerFeeBps: number;
     freeTimeSec?: number;

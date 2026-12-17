@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
 import { preimageFromHash, sha256Hex } from "@/lib/dock-key";
-import { formatCkb, shortHash } from "@/lib/utils";
+import { formatAmount, shortHash } from "@/lib/utils";
 import type { SystemSnapshot } from "@/types";
 
 interface ClaimPageProps {
@@ -99,13 +99,13 @@ export function ClaimPage({ snapshot, onSnapshot }: ClaimPageProps) {
             <div className="flex justify-between py-2.5">
               <span className="text-[var(--text-secondary)]">Freight (held in escrow)</span>
               <span className="font-medium text-[var(--text-primary)]">
-                {formatCkb(load.carrierNetCkb)}
+                {formatAmount(load.carrierNetCkb, load.asset)}
               </span>
             </div>
             <div className="flex justify-between py-2.5">
               <span className="text-[var(--text-secondary)]">Detention already paid</span>
               <span className="font-medium text-[var(--text-primary)]">
-                {formatCkb(load.detentionTotalCkb)}
+                {formatAmount(load.detentionTotalCkb, load.asset)}
               </span>
             </div>
             <div className="flex justify-between py-2.5">
@@ -158,7 +158,7 @@ export function ClaimPage({ snapshot, onSnapshot }: ClaimPageProps) {
               onClick={getPaid}
             >
               <KeyRound className="h-4 w-4" />
-              {busy ? "Settling on Fiber…" : `Get paid ${formatCkb(load.carrierNetCkb)}`}
+              {busy ? "Settling on Fiber…" : `Get paid ${formatAmount(load.carrierNetCkb, load.asset)}`}
             </Button>
           )}
 

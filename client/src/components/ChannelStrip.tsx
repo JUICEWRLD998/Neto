@@ -1,7 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
-import { cn, formatCkb, shortHash } from "@/lib/utils";
+import { cn, formatAmount, shortHash } from "@/lib/utils";
 import type { ChannelSnapshot, LoadStatus } from "@/types";
 
 interface ChannelStripProps {
@@ -28,7 +28,7 @@ export function ChannelStrip({ channels, loadStatus, compact = false }: ChannelS
         const badgeLabel = isDetentionActive
           ? "Streaming"
           : isHeld
-          ? `Held ${formatCkb(ch.offeredTlcCkb)}`
+          ? `Held ${formatAmount(ch.offeredTlcCkb, ch.asset)}`
           : !ch.isPublic
           ? "Direct 0%"
           : ch.feePpm >= 5000
@@ -87,18 +87,18 @@ export function ChannelStrip({ channels, loadStatus, compact = false }: ChannelS
               <span>
                 Avail{" "}
                 <strong className="font-medium text-[var(--text-primary)]">
-                  {formatCkb(ch.localCkb)}
+                  {formatAmount(ch.localCkb, ch.asset)}
                 </strong>
               </span>
               {isHeld && (
                 <span className="font-medium text-[var(--accent-text)]">
-                  Held {formatCkb(ch.offeredTlcCkb)}
+                  Held {formatAmount(ch.offeredTlcCkb, ch.asset)}
                 </span>
               )}
               <span>
                 Settled{" "}
                 <strong className="font-medium text-[var(--status-success-text)]">
-                  {formatCkb(ch.remoteCkb)}
+                  {formatAmount(ch.remoteCkb, ch.asset)}
                 </strong>
               </span>
             </div>

@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
-import { formatCkb, shortHash } from "@/lib/utils";
+import { addToTotals, formatAmount, shortHash, totalsLines, type AssetTotals } from "@/lib/utils";
 import type { PassportData, SystemSnapshot } from "@/types";
 
 function formatDuration(ms: number | null): string {
@@ -41,13 +41,15 @@ function authorityBadge(a: "ACTIVE" | "INACTIVE" | "NOT_FOUND" | "UNVERIFIED" | 
   return <Badge variant="neutral">FMCSA status unavailable</Badge>;
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function Stat({ label, value, sub }: { label: string; value: string | string[]; sub?: string }) {
   return (
     <Card>
       <CardContent className="space-y-1 p-4">
         <div className="text-[12px] text-[var(--text-secondary)]">{label}</div>
         <div className="text-[22px] font-semibold tracking-[-0.02em] tabular-nums text-[var(--text-primary)]">
-          {value}
+          {(Array.isArray(value) ? value : [value]).map((line) => (
+            <div key={line}>{line}</div>
+          ))}
         </div>
         {sub && <div className="text-[11px] leading-snug text-[var(--text-muted)]">{sub}</div>}
       </CardContent>
@@ -107,6 +109,13 @@ export function Passport({ snapshot }: { snapshot: SystemSnapshot | null }) {
 
   const notConfigured = data?.fmcsa?.source === "NOT_CONFIGURED";
   const name = data?.legalName ?? data?.fmcsa?.legalName ?? null;
+
+  // Totals per asset: CKB and nUSD are never added together.
+  const paidTotals = (key: "freight" | "detention"): AssetTotals => {
+    const t: AssetTotals = {};
+    for (const a of data?.byAsset ?? []) addToTotals(t, a.asset, a[key]);
+    return t;
+  };
 
   return (
     <div className="mx-auto max-w-[1160px] space-y-6 px-4 py-8 sm:px-8">
@@ -197,11 +206,11 @@ export function Passport({ snapshot }: { snapshot: SystemSnapshot | null }) {
             <Stat label="Loads delivered" value={String(data?.loadsDelivered ?? 0)} />
             <Stat
               label="Freight paid"
-              value={formatCkb(data?.totalFreightCkb ?? 0)}
+              value={totalsLines(paidTotals("freight"))}
             />
             <Stat
               label="Detention earned"
-              value={formatCkb(data?.detentionEarnedCkb ?? 0)}
+              value={totalsLines(paidTotals("detention"))}
             />
             <Stat label="Avg settle time" value={formatDuration(data?.avgSettleMs ?? null)} />
             <Stat
@@ -255,9 +264,9 @@ export function Passport({ snapshot }: { snapshot: SystemSnapshot | null }) {
                         </span>
                       </div>
                       <div className="text-[12px] tabular-nums text-[var(--text-muted)]">
-                        {new Date(r.settledAt).toLocaleString()} · net {formatCkb(r.carrierNetCkb)}
+                        {new Date(r.settledAt).toLocaleString()} · net {formatAmount(r.carrierNetCkb, r.asset)}
                         {r.detentionTotalCkb > 0 &&
-                          ` · detention +${formatCkb(r.detentionTotalCkb)}`}
+                          ` · detention +${formatAmount(r.detentionTotalCkb, r.asset)}`}
                         {r.sealNumber && ` · seal ${r.sealNumber}`}
                       </div>
                       <code className="block truncate font-mono text-[11px] text-[var(--text-muted)]">
@@ -304,7 +313,7 @@ export function Passport({ snapshot }: { snapshot: SystemSnapshot | null }) {
               <li>Confirm SHA256(R) equals the payment hash H stored in the cell.</li>
             </ol>
             <p className="text-[12px] text-[var(--text-muted)]">
-              Amounts are testnet CKB on Pudge. No mainnet money has moved yet.
+              Amounts are testnet CKB, or nUSD (a test stablecoin issued on Pudge), shown separately. No mainnet money has moved yet.
             </p>
           </CardContent>
         </Card>

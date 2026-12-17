@@ -117,6 +117,7 @@ export class WebhookService {
           status: load.status,
           origin: load.origin,
           destination: load.destination,
+          asset: load.asset,
           carrierNetCkb: load.carrierNetCkb,
           brokerFeeCkb: load.brokerFeeCkb,
           detentionTotalCkb: load.detentionTotalCkb,

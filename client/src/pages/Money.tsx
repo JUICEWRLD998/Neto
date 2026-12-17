@@ -4,9 +4,9 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Download, Wallet } from "lucide-react"
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { cn, shortHash } from "@/lib/utils";
+import { assetName, cn, formatAmount, shortHash } from "@/lib/utils";
 import { downloadBlob, fmtDateTime, fmtMs, isRealReceipt, num, receiptForLoad, toCsv } from "@/lib/docs";
-import type { LoadRecord, PodReceipt, SystemSnapshot } from "@/types";
+import type { Asset, LoadRecord, PodReceipt, SystemSnapshot } from "@/types";
 
 interface Row {
   load: LoadRecord;
@@ -67,10 +67,9 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [netDays, setNetDays] = useState(30);
   const [factorPct, setFactorPct] = useState(2.5);
+  const [pickedAsset, setPickedAsset] = useState<Asset>("CKB");
 
-  const ckb = (n: number) => `${num(n)} CKB`;
-
-  const rows: Row[] = useMemo(() => {
+  const allRows: Row[] = useMemo(() => {
     if (!snapshot) return [];
     const out: Row[] = [];
     for (const load of snapshot.loads) {
@@ -92,6 +91,13 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
     }
     return out;
   }, [snapshot]);
+
+  // One asset at a time: CKB and nUSD are different units, so every figure below is for one of them.
+  const assetsPresent = (["CKB", "nUSD"] as Asset[]).filter((a) => allRows.some((r) => r.load.asset === a));
+  const shownAsset: Asset = assetsPresent.includes(pickedAsset) ? pickedAsset : (assetsPresent[0] ?? "CKB");
+  const rows = useMemo(() => allRows.filter((r) => r.load.asset === shownAsset), [allRows, shownAsset]);
+  const ckb = (n: number) => formatAmount(n, shownAsset);
+  const amt = (n: number) => num(n, shownAsset === "nUSD" ? 6 : 2);
 
   const sorted = useMemo(() => {
     const get = (r: Row): string | number => {
@@ -144,7 +150,7 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
 
   const exportCsv = () => {
     const header = [
-      "load_id", "reference", "route", "status", "carrier_net_ckb", "broker_fee_ckb", "detention_ckb", "shipper_total_ckb",
+      "load_id", "reference", "route", "status", "asset", "carrier_net", "broker_fee", "detention", "shipper_total",
       "settled_at", "settled_via", "receipt_tx",
     ];
     const lines = snapshot.loads.map((l) => {
@@ -154,7 +160,7 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
       const det = r ? r.detentionTotalCkb : l.detentionTotalCkb;
       const tot = r ? r.shipperPaidCkb : l.shipperTotalCkb;
       return [
-        l.id, l.reference, `${l.origin} to ${l.destination}`, l.status, net, fee, det, tot,
+        l.id, l.reference, `${l.origin} to ${l.destination}`, l.status, r ? r.asset : l.asset, net, fee, det, tot,
         r ? r.settledAt : "", r ? viaLabel(l.settledVia) : "", r ? r.txHash : "",
       ];
     });
@@ -178,13 +184,23 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
         <div>
           <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-primary)]">Money</h1>
           <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
-            Settled freight, broker margin and detention, in CKB, from loads with an on-chain receipt.
+            Settled freight, broker margin and detention from loads with an on-chain receipt, in {assetName(shownAsset)}.
           </p>
         </div>
         <Button variant="secondary" onClick={exportCsv} disabled={snapshot.loads.length === 0}>
           <Download className="h-4 w-4" aria-hidden /> Export CSV
         </Button>
       </div>
+
+      {assetsPresent.length > 1 && (
+        <div role="group" aria-label="Asset" className="flex gap-1.5">
+          {assetsPresent.map((a) => (
+            <Button key={a} size="sm" variant={a === shownAsset ? "primary" : "secondary"} aria-pressed={a === shownAsset} onClick={() => setPickedAsset(a)}>
+              {a}
+            </Button>
+          ))}
+        </div>
+      )}
 
       <section aria-label="Key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Settled volume" value={ckb(volume)} sub={`${rows.length} load${rows.length === 1 ? "" : "s"}`} />
@@ -210,7 +226,7 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[920px] text-[13px]">
-              <caption className="sr-only">Settled loads with fees, detention and settle time. Amounts in CKB.</caption>
+              <caption className="sr-only">Settled loads with fees, detention and settle time. Amounts in {shownAsset}.</caption>
               <thead>
                 <tr className="border-b border-[var(--border-subtle)] text-left text-[12px] text-[var(--text-secondary)]">
                   {cols.map((c) => (
@@ -241,10 +257,10 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
                       <div className="text-[11px] text-[var(--text-muted)]">{fmtDateTime(r.receipt.settledAt)}</div>
                     </td>
                     <td className="max-w-[220px] px-4 py-3 text-[var(--text-secondary)]">{r.route}</td>
-                    <td className="px-4 py-3 text-right">{num(r.carrierNet)}</td>
-                    <td className="px-4 py-3 text-right">{num(r.brokerFee)}</td>
-                    <td className="px-4 py-3 text-right">{num(r.detention)}</td>
-                    <td className="px-4 py-3 text-right font-medium text-[var(--text-primary)]">{num(r.shipperTotal)}</td>
+                    <td className="px-4 py-3 text-right">{amt(r.carrierNet)}</td>
+                    <td className="px-4 py-3 text-right">{amt(r.brokerFee)}</td>
+                    <td className="px-4 py-3 text-right">{amt(r.detention)}</td>
+                    <td className="px-4 py-3 text-right font-medium text-[var(--text-primary)]">{amt(r.shipperTotal)}</td>
                     <td className="px-4 py-3 text-right">{fmtMs(r.settleMs)}</td>
                     <td className="px-4 py-3"><Badge variant={r.load.settledVia === "own-node" ? "settled" : "neutral"}>{r.via}</Badge></td>
                     <td className="px-4 py-3 text-right">
@@ -258,10 +274,10 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
               <tfoot className="tabular-nums">
                 <tr className="border-t border-[var(--border-default)] bg-[var(--bg-elevated)] font-medium text-[var(--text-primary)]">
                   <td className="px-4 py-2.5" colSpan={2}>Total ({rows.length})</td>
-                  <td className="px-4 py-2.5 text-right">{num(carrierNetTotal)}</td>
-                  <td className="px-4 py-2.5 text-right">{num(margin)}</td>
-                  <td className="px-4 py-2.5 text-right">{num(detention)}</td>
-                  <td className="px-4 py-2.5 text-right">{num(volume)}</td>
+                  <td className="px-4 py-2.5 text-right">{amt(carrierNetTotal)}</td>
+                  <td className="px-4 py-2.5 text-right">{amt(margin)}</td>
+                  <td className="px-4 py-2.5 text-right">{amt(detention)}</td>
+                  <td className="px-4 py-2.5 text-right">{amt(volume)}</td>
                   <td className="px-4 py-2.5 text-right">{fmtMs(avgMs)}</td>
                   <td colSpan={2} />
                 </tr>
@@ -322,12 +338,12 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
                 <tr className="border-b border-[var(--border-subtle)]">
                   <th scope="row" className="py-2.5 pr-3 text-left font-medium text-[var(--text-primary)]">Neto: paid at delivery</th>
                   <td className="py-2.5 pr-3 text-right">At delivery</td>
-                  <td className="py-2.5 text-right">0 CKB</td>
+                  <td className="py-2.5 text-right">{ckb(0)}</td>
                 </tr>
                 <tr className="border-b border-[var(--border-subtle)]">
                   <th scope="row" className="py-2.5 pr-3 text-left font-medium text-[var(--text-primary)]">Wait for net terms</th>
                   <td className="py-2.5 pr-3 text-right">After {num(netDays)} days</td>
-                  <td className="py-2.5 text-right">0 CKB</td>
+                  <td className="py-2.5 text-right">{ckb(0)}</td>
                 </tr>
                 <tr>
                   <th scope="row" className="py-2.5 pr-3 text-left font-medium text-[var(--text-primary)]">Sell invoice to a factor</th>

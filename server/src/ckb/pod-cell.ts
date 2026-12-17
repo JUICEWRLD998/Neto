@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ConsigneeVault } from "../domain/consignee-vault.js";
+import type { Asset } from "../types.js";
 
 export const PUDGE_RPC_PRIMARY = "https://testnet.ckb.dev/rpc";
 export const PUDGE_RPC_FALLBACK = "https://testnet.ckbapp.dev/";
@@ -15,6 +16,11 @@ export interface PodCellPayload {
   paymentHash: string;
   preimage: string;
   podHash: string;
+  /**
+   * What the amounts below are in. Only written for non-CKB loads: a cell with no asset field is CKB.
+   * The cell itself always holds plain CKB capacity, whatever the load settled in.
+   */
+  asset?: Asset;
   sealNumber?: string;
   reeferTempF?: string;
   inspectorName?: string;
@@ -69,6 +75,8 @@ export function computePodBundleHash(
   payload: Omit<PodCellPayload, "proto" | "podHash">
 ): string {
   const canonical = JSON.stringify({
+    // Only non-CKB loads add the asset, so the hash of every CKB receipt stays what it was before nUSD.
+    ...(payload.asset && payload.asset !== "CKB" ? { asset: payload.asset } : {}),
     loadId: payload.loadId,
     corridor: payload.corridor,
     paymentHash: payload.paymentHash,
@@ -173,6 +181,7 @@ export async function verifyPodCellOnChain(txHash: string): Promise<VerifiedOnCh
   if (!payload.paymentHash || !payload.preimage) {
     throw new Error("Decoded cell JSON is missing required paymentHash or preimage fields");
   }
+  payload.asset ??= "CKB";
 
   const recomputedHash = ConsigneeVault.sha256Hex(payload.preimage);
   const sha256Valid = recomputedHash.toLowerCase() === payload.paymentHash.toLowerCase();

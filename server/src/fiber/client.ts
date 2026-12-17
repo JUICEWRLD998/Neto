@@ -29,12 +29,19 @@ export interface FiberPeerInfo {
   address: string;
 }
 
+/** A UDT (stablecoin) type script, as Fiber takes it on invoices, routers and payments. */
+export interface UdtTypeScript {
+  code_hash: string;
+  hash_type: string;
+  args: string;
+}
+
 export interface FiberChannel {
   channel_id: string;
   is_public: boolean;
   is_acceptor: boolean;
   /** Set for UDT (stablecoin) channels; absent or null for plain CKB channels. */
-  funding_udt_type_script?: { code_hash: string; hash_type: string; args: string } | null;
+  funding_udt_type_script?: UdtTypeScript | null;
   channel_outpoint: string | null;
   pubkey: string;
   state: {
@@ -205,6 +212,8 @@ export class FiberRpcClient {
     expiry?: string;
     final_expiry_delta?: string;
     allow_trampoline_routing?: boolean;
+    /** Set for a stablecoin invoice; the amount is then in that token's raw units. */
+    udt_type_script?: UdtTypeScript;
   }): Promise<FiberInvoiceResult> {
     return this.call<FiberInvoiceResult>("new_invoice", [params]);
   }
@@ -227,6 +236,7 @@ export class FiberRpcClient {
     amount: string;
     hops_info: Array<{ pubkey: string; channel_outpoint?: string }>;
     final_tlc_expiry_delta?: string;
+    udt_type_script?: UdtTypeScript;
   }): Promise<{ router_hops: FiberRouterHop[] }> {
     return this.call<{ router_hops: FiberRouterHop[] }>("build_router", [params]);
   }
@@ -251,6 +261,7 @@ export class FiberRpcClient {
     invoice?: string;
     payment_hash?: string;
     keysend?: boolean;
+    udt_type_script?: UdtTypeScript;
     custom_records?: Record<string, string>;
     dry_run?: boolean;
   }): Promise<FiberPaymentResult> {

@@ -5,6 +5,7 @@ import {
   SimulatedCkbPodCellMinter,
   type PodCellMinter,
 } from "./ckb/pod-cell.js";
+import { ASSETS, isAsset } from "./assets.js";
 import { demoToolsEnabled } from "./config.js";
 import { NetoDatabase } from "./db.js";
 import { ConsigneeVault } from "./domain/consignee-vault.js";
@@ -17,8 +18,9 @@ import {
 } from "./domain/load-machine.js";
 import { CoordinatorError } from "./errors.js";
 import { lookupCarrier } from "./fmcsa.js";
-import type { SettlementGateway } from "./fiber/gateway.js";
+import { channelsFor, type SettlementGateway } from "./fiber/gateway.js";
 import type {
+  Asset,
   ChannelSnapshot,
   DetentionTick,
   FmcsaRecord,
@@ -39,9 +41,11 @@ const DEFAULT_MAX_DETENTION_TICKS = 12;
  */
 const FREE_SEC_PER_REAL_HOUR = 2.5;
 
+/** `ckbPerHour` is in whole units of the load's asset (the name is historical). */
 export function detentionDemoMapping(
   freeHours?: number,
-  ckbPerHour?: number
+  ckbPerHour?: number,
+  asset: Asset = "CKB"
 ): { freeTimeSec?: number; detentionRateCkbPerTick?: number } {
   const out: { freeTimeSec?: number; detentionRateCkbPerTick?: number } = {};
   if (freeHours !== undefined) {
@@ -52,7 +56,7 @@ export function detentionDemoMapping(
   }
   if (ckbPerHour !== undefined) {
     if (!Number.isFinite(ckbPerHour) || ckbPerHour <= 0 || ckbPerHour > 600) {
-      throw new Error("detentionRateCkbPerHour must be between 0 and 600");
+      throw new Error(`detentionRateCkbPerHour must be between 0 and 600 ${asset}`);
     }
     out.detentionRateCkbPerTick = Number(Math.max(0.01, ckbPerHour / 60).toFixed(4));
   }
@@ -157,6 +161,7 @@ export class NetoCoordinator {
         id: `rcpt-p0-${p.loadId}`,
         loadId: p.loadId,
         corridor: p.corridor,
+        asset: "CKB",
         proto: p.proto,
         paymentHash: p.paymentHash,
         preimage: p.preimage,
@@ -178,6 +183,7 @@ export class NetoCoordinator {
       // Loads saved before the dock-first key flow have no dock fields.
       load.dockHash ??= null;
       load.dockHashSource ??= null;
+      load.asset ??= "CKB";
       this.loads.set(load.id, load);
     }
 
@@ -209,6 +215,7 @@ export class NetoCoordinator {
         carrierName: load.carrierName,
         dockName: load.dockName,
         carrierAddress: load.carrierAddress ?? null,
+        asset: load.asset,
         carrierNetCkb: load.carrierNetCkb,
         brokerFeeBps: load.brokerFeeBps,
       });
@@ -228,6 +235,7 @@ export class NetoCoordinator {
     brokerName: string;
     carrierName: string;
     dockName: string;
+    asset?: Asset;
     carrierNetCkb: number;
     brokerFeeBps: number;
     freeTimeSec?: number;
@@ -236,7 +244,8 @@ export class NetoCoordinator {
   }): LoadRecord {
     const now = new Date().toISOString();
     const id = input.id ?? this.newLoadId();
-    const econ = computeFreightEconomics(input.carrierNetCkb, input.brokerFeeBps);
+    const asset = input.asset ?? "CKB";
+    const econ = computeFreightEconomics(input.carrierNetCkb, input.brokerFeeBps, asset);
     const freeSec = input.freeTimeSec ?? this.freeTimeSec;
     const detRate = input.detentionRateCkbPerTick ?? 0.5;
 
@@ -250,6 +259,7 @@ export class NetoCoordinator {
       brokerName: input.brokerName.trim(),
       carrierName: input.carrierName.trim(),
       dockName: input.dockName.trim(),
+      asset,
       carrierNetCkb: econ.carrierNetCkb,
       brokerFeeBps: econ.brokerFeeBps,
       brokerFeeCkb: econ.brokerFeeCkb,
@@ -345,6 +355,7 @@ export class NetoCoordinator {
     return {
       engineMode: this.gateway.mode,
       engineLabel: this.gateway.engineLabel,
+      assets: [...this.gateway.supportedAssets],
       network: "CKB Pudge Testnet + Fiber v0.10.1",
       demoTools: demoToolsEnabled(),
       demoClockLabel: `Testnet clock: ${this.freeTimeSec}s = 2h free time, one ${this.detentionTickIntervalSec}s tick = 1 min of detention`,
@@ -366,18 +377,30 @@ export class NetoCoordinator {
     brokerName: string;
     carrierName: string;
     dockName: string;
+    /** What the load settles in. Defaults to CKB. */
+    asset?: Asset;
+    /** Whole units of `asset`. */
     carrierNetCkb: number;
     brokerFeeBps: number;
     freeTimeSec?: number;
     detentionRateCkbPerTick?: number;
     /** Real hours of free time; mapped to testnet-clock seconds (see detentionDemoMapping). */
     detentionFreeHours?: number;
-    /** Detention rate in CKB per real hour; mapped to CKB per tick. */
+    /** Detention rate per real hour in units of `asset`; mapped to units per tick. */
     detentionRateCkbPerHour?: number;
     carrierAddress?: string | null;
   }): LoadRecord {
-    const mapped = detentionDemoMapping(input.detentionFreeHours, input.detentionRateCkbPerHour);
-    const load = this.buildLoadRecord({ ...input, ...mapped });
+    const asset = input.asset ?? "CKB";
+    if (!isAsset(asset)) throw new Error(`asset must be one of ${ASSETS.join(", ")}`);
+    if (!this.gateway.supportedAssets.includes(asset)) {
+      throw new CoordinatorError(
+        409,
+        "ASSET_UNAVAILABLE",
+        `${asset} settlement is not available on this server: its three Fiber channels are not open`
+      );
+    }
+    const mapped = detentionDemoMapping(input.detentionFreeHours, input.detentionRateCkbPerHour, asset);
+    const load = this.buildLoadRecord({ ...input, asset, ...mapped });
     this.loads.set(load.id, load);
     this.activeLoadId = load.id;
     this.db.saveLoad(load);
@@ -386,7 +409,7 @@ export class NetoCoordinator {
       "shipper",
       "info",
       `Bill of Lading ${load.reference} created`,
-      `${load.origin} → ${load.destination} (${load.equipment}) · ${load.carrierNetCkb} CKB carrier net + ${(load.brokerFeeBps / 100).toFixed(1)}% disclosed broker hop fee`
+      `${load.origin} → ${load.destination} (${load.equipment}) · ${load.carrierNetCkb} ${load.asset} carrier net + ${(load.brokerFeeBps / 100).toFixed(1)}% disclosed broker hop fee`
     );
     this.broadcast();
     return load;
@@ -483,26 +506,24 @@ export class NetoCoordinator {
       );
     }
 
-    const beforeChannels = await this.gateway.refreshChannels();
-    const beforeShipperTlc = beforeChannels[0]?.offeredTlcCkb ?? 0;
-    const beforeBrokerTlc = beforeChannels[1]?.offeredTlcCkb ?? 0;
+    const beforeChannels = channelsFor(await this.gateway.refreshChannels(), load.asset);
+    const beforeShipperTlc = beforeChannels[0].offeredTlcCkb;
+    const beforeBrokerTlc = beforeChannels[1].offeredTlcCkb;
 
     const locked = await this.gateway.lockThreeHopHoldInvoice({
       loadId: load.id,
       description: `Neto Load #${load.id} | ${load.origin} -> ${load.destination} | 3-Hop Hold Escrow`,
       paymentHash,
+      asset: load.asset,
       carrierNetCkb: load.carrierNetCkb,
       brokerFeeBps: load.brokerFeeBps,
     });
 
     // Enforce zero-broker-custody TLC invariant on the exact delta locked by THIS shipment
     // (supports multiple concurrent loads in escrow simultaneously; auto-cancels if violated)
-    const shipperTlcDelta = Number(
-      (locked.channels[0].offeredTlcCkb - beforeShipperTlc).toFixed(4)
-    );
-    const brokerTlcDelta = Number(
-      (locked.channels[1].offeredTlcCkb - beforeBrokerTlc).toFixed(4)
-    );
+    const lockedChannels = channelsFor(locked.channels, load.asset);
+    const shipperTlcDelta = Number((lockedChannels[0].offeredTlcCkb - beforeShipperTlc).toFixed(4));
+    const brokerTlcDelta = Number((lockedChannels[1].offeredTlcCkb - beforeBrokerTlc).toFixed(4));
     try {
       assertZeroBrokerCustody({
         shipperOfferedTlcCkb: shipperTlcDelta,
@@ -542,8 +563,8 @@ export class NetoCoordinator {
       load,
       "shipper",
       "lock",
-      `3-Hop Hold Invoice locked (${locked.shipperTotalCkb} CKB)`,
-      `dry_run verified exact ${(load.brokerFeeBps / 100).toFixed(1)}% (${locked.dryRunFeeCkb} CKB) broker hop fee. Shipper -> Broker (${locked.shipperTotalCkb} CKB) -> Carrier (${locked.carrierNetCkb} CKB) HELD IN TRANSIT (0% broker custody).`
+      `3-Hop Hold Invoice locked (${locked.shipperTotalCkb} ${load.asset})`,
+      `dry_run verified exact ${(load.brokerFeeBps / 100).toFixed(1)}% (${locked.dryRunFeeCkb} ${load.asset}) broker hop fee. Shipper -> Broker (${locked.shipperTotalCkb} ${load.asset}) -> Carrier (${locked.carrierNetCkb} ${load.asset}) HELD IN TRANSIT (0% broker custody).`
     );
 
     this.activeLoadId = load.id;
@@ -608,7 +629,7 @@ export class NetoCoordinator {
       "dock",
       "info",
       `Dock confirmed the truck at the door (${load.dockName})`,
-      `Free unloading window started (${load.freeTimeTotalSec}s demo = 2h real). Detention meter armed at ${load.detentionRateCkbPerTick} CKB/tick (0% broker skim).`
+      `Free unloading window started (${load.freeTimeTotalSec}s demo = 2h real). Detention meter armed at ${load.detentionRateCkbPerTick} ${load.asset}/tick (0% broker skim).`
     );
     this.broadcast();
 
@@ -640,7 +661,7 @@ export class NetoCoordinator {
             "system",
             "detention",
             "Free time expired — Live Detention Meter ACTIVE",
-            `Streaming ${current.detentionRateCkbPerTick} CKB direct to Carrier via Fiber keysend + custom_records (0% broker skim).`
+            `Streaming ${current.detentionRateCkbPerTick} ${current.asset} direct to Carrier via Fiber keysend + custom_records (0% broker skim).`
           );
           this.broadcast();
         },
@@ -651,6 +672,7 @@ export class NetoCoordinator {
           const res = await this.gateway.sendDetentionTick({
             loadId: current.id,
             tickNumber,
+            asset: current.asset,
             amountCkb: current.detentionRateCkbPerTick,
             timestamp: ts,
           });
@@ -848,6 +870,8 @@ export class NetoCoordinator {
       corridor: `${load.origin} -> ${load.destination}`,
       paymentHash: load.paymentHash,
       preimage: preimageR,
+      // CKB cells stay byte-for-byte what they were (a cell byte costs 1 CKB, and a cell with no asset is CKB).
+      ...(load.asset !== "CKB" ? { asset: load.asset } : {}),
       sealNumber,
       reeferTempF,
       inspectorName,
@@ -883,6 +907,7 @@ export class NetoCoordinator {
       id: `rcpt-${load.id}-${Date.now()}`,
       loadId: load.id,
       corridor: minted.payload.corridor,
+      asset: load.asset,
       proto: minted.payload.proto,
       paymentHash: load.paymentHash,
       preimage: preimageR,
@@ -914,7 +939,7 @@ export class NetoCoordinator {
         settledVia === "own-node"
           ? "The carrier settled on its own fnn node."
           : "Neto's hosted carrier node settled."
-      } Carrier +${load.carrierNetCkb} CKB freight (+${load.detentionTotalCkb} CKB detention). Broker earned exact +${load.brokerFeeCkb} CKB (${(load.brokerFeeBps / 100).toFixed(1)}%).`
+      } Carrier +${load.carrierNetCkb} ${load.asset} freight (+${load.detentionTotalCkb} ${load.asset} detention). Broker earned exact +${load.brokerFeeCkb} ${load.asset} (${(load.brokerFeeBps / 100).toFixed(1)}%).`
     );
 
     this.pushEvent(
@@ -990,7 +1015,7 @@ export class NetoCoordinator {
       "dock",
       "cancelled",
       `Cargo rejected (${reason}) → cancel_invoice (${cancelled.cancelElapsedMs}ms)`,
-      `Inspector ${inspectorName} rejected load. Hold Invoice cancelled on Carrier node; Shipper's ${load.shipperTotalCkb} CKB unlocked instantaneously.`
+      `Inspector ${inspectorName} rejected load. Hold Invoice cancelled on Carrier node; Shipper's ${load.shipperTotalCkb} ${load.asset} unlocked instantaneously.`
     );
 
     this.broadcast();
@@ -1023,19 +1048,20 @@ export class NetoCoordinator {
       carrierName: existing.carrierName,
       dockName: existing.dockName,
       carrierAddress: existing.carrierAddress ?? null,
+      asset: existing.asset,
       carrierNetCkb: existing.carrierNetCkb,
       brokerFeeBps: existing.brokerFeeBps,
     });
     this.loads.set(fresh.id, fresh);
     this.db.saveLoad(fresh);
-    this.channels = await this.gateway.rebalanceForDemo(fresh.carrierNetCkb + 10);
+    this.channels = await this.gateway.rebalanceForDemo(fresh.carrierNetCkb + 10, fresh.asset);
     this.activeLoadId = fresh.id;
     this.broadcast();
     return fresh;
   }
 
   async rebalanceChannels(): Promise<ChannelSnapshot[]> {
-    this.channels = await this.gateway.rebalanceForDemo(120);
+    this.channels = await this.gateway.rebalanceForDemo();
     this.broadcast();
     return this.channels;
   }

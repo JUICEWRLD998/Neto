@@ -8,7 +8,8 @@
  *  4. Live Treasury & Off-Chain Channel Rebalance
  *
  * Needs the API started with NETO_DEMO_TOOLS=1: attack-broker and rebalance are test tools that are off by default.
- * Creates 5 loads in total (the API allows 20 per IP per hour; override with NETO_MAX_LOADS_PER_HOUR).
+ * Scenario F settles a load in nUSD, the test stablecoin issued on Pudge (needs the three nUSD channels open).
+ * Creates 6 loads in total (the API allows 20 per IP per hour; override with NETO_MAX_LOADS_PER_HOUR).
  *
  * Writes verified evidence to evidence/p5-e2e-proof.json.
  */
@@ -276,7 +277,8 @@ console.log(`[4/4] Treasury & Rebalance OK: Pudge tip #${treasury.data.chain.tip
 proof.scenarios.treasuryAndRebalance = {
   tipBlockNumber: treasury.data.chain.tipBlockNumber,
   wallets: treasury.data.chain.wallets.map((w) => ({ role: w.role, onChainCkb: w.onChainCkb, address: w.address })),
-  channels: treasury.data.channels.map((c) => ({ label: c.label, localCkb: c.localCkb, remoteCkb: c.remoteCkb })),
+  // Balances are in whole units of each channel's own asset.
+  channels: treasury.data.channels.map((c) => ({ label: c.label, asset: c.asset, localCkb: c.localCkb, remoteCkb: c.remoteCkb })),
 };
 
 // 5. Scenario E: carrier settles on its own fnn node; Neto only records it
@@ -323,6 +325,104 @@ proof.scenarios.carrierOwnNodeSettle = {
   carrierNodeSettleMs: ownNodeSettleMs,
   settledVia: recordedE.data.load.settledVia,
   ckbReceiptTxHash: recordedE.data.load.ckbReceiptTxHash,
+};
+
+// 6. Scenario F: the same dock-first flow, settled in nUSD (xUDT) instead of CKB.
+// Amounts are whole nUSD; the fee is exactly 8% of 200 = 16, so the shipper locks 216.
+assert(Array.isArray(health.data.assets) && health.data.assets.includes("nUSD"), `nUSD is not available on this server (assets: ${JSON.stringify(health.data.assets)}). Open the three nUSD channels (scripts/nusd-spike.mjs) and restart the API.`);
+const nusdChannels = async () => {
+  const s = await req("GET", "/api/state");
+  const ch = s.data.channels.filter((c) => c.asset === "nUSD");
+  assert(ch.length === 3, `Expected 3 nUSD channels in the snapshot, got ${ch.length}`);
+  return { shipperBroker: ch.find((c) => c.from === "shipper" && c.to === "broker"), receipts: s.data.receipts };
+};
+const keyF = dockKey();
+const beforeF = (await nusdChannels()).shipperBroker;
+const draftF = await req("POST", "/api/loads", {
+  ...PARTIES,
+  origin: "Houston, TX",
+  destination: "Oklahoma City, OK",
+  equipment: "53' Dry Van",
+  asset: "nUSD",
+  carrierNetCkb: 200,
+  brokerFeeBps: 800,
+  freeTimeSec: 3,
+  detentionRateCkbPerTick: 0.5, // 0.5 nUSD per tick
+});
+assert(draftF.ok && draftF.data.load.status === "DRAFT", `Create nUSD draft failed: ${JSON.stringify(draftF.data)}`);
+const loadF = draftF.data.load;
+assert(loadF.asset === "nUSD", `Load asset is ${loadF.asset}, expected nUSD`);
+assert(loadF.carrierNetCkb === 200 && loadF.brokerFeeCkb === 16 && loadF.shipperTotalCkb === 216, `nUSD economics wrong: ${JSON.stringify({ net: loadF.carrierNetCkb, fee: loadF.brokerFeeCkb, total: loadF.shipperTotalCkb })}`);
+const tokensF = draftF.data.tokens;
+const registeredF = await req("POST", `/api/loads/${loadF.id}/dock-hash`, { paymentHash: keyF.paymentHash }, tokensF.dock);
+assert(registeredF.ok, `nUSD dock hash failed: ${JSON.stringify(registeredF.data)}`);
+const lockedF = await req("POST", `/api/loads/${loadF.id}/dispatch`, {}, tokensF.owner);
+assert(lockedF.ok && lockedF.data.load.status === "LOCKED", `nUSD dispatch failed: ${JSON.stringify(lockedF.data)}`);
+assert(lockedF.data.load.paymentHash === keyF.paymentHash, "nUSD escrow is not locked to the dock's hash");
+const heldF = (await nusdChannels()).shipperBroker;
+assert(Math.abs(heldF.offeredTlcCkb - beforeF.offeredTlcCkb - 216) < 0.000001, `Expected 216 nUSD held on Shipper -> Broker, in flight went ${beforeF.offeredTlcCkb} -> ${heldF.offeredTlcCkb}`);
+console.log(`[6/6] Scenario F locked #${loadF.id} in nUSD: ${lockedF.data.load.shipperTotalCkb} nUSD held (200 carrier net + 16 disclosed broker fee)`);
+
+const arriveF = await req("POST", `/api/loads/${loadF.id}/arrive-dock`, {}, tokensF.dock);
+assert(arriveF.ok && arriveF.data.load.status === "AT_DOCK", "nUSD load: expected AT_DOCK");
+console.log("      Checked in at dock; waiting 7.5s for live nUSD keysend detention ticks...");
+await sleep(7500);
+const midF = (await req("GET", "/api/state")).data.loads.find((l) => l.id === loadF.id);
+assert(midF.detentionTicksCount >= 1, `Expected >=1 nUSD detention tick, got ${midF.detentionTicksCount}`);
+assert(Math.abs(midF.detentionTotalCkb - midF.detentionTicksCount * 0.5) < 0.000001, `Detention total ${midF.detentionTotalCkb} is not ticks x 0.5 nUSD`);
+console.log(`      Live nUSD detention: ${midF.detentionTicksCount} ticks (+${midF.detentionTotalCkb} nUSD, 0% broker skim)`);
+
+const rightCarrierF = await req("POST", `/api/loads/${loadF.id}/carrier-check`, { dot: "DOT-99000001" }, tokensF.dock);
+assert(rightCarrierF.ok && rightCarrierF.data.load.carrierCheck.match === true, "nUSD load: expected carrier match");
+const settledF = await req("POST", `/api/loads/${loadF.id}/reveal-pod`, {
+  preimage: keyF.preimage,
+  sealNumber: "SL-HOU-214",
+  reeferTempF: "Dry Spec OK",
+  inspectorName: "T. Ibarra · Gate 3",
+});
+assert(settledF.ok && settledF.data.load.status === "SETTLED", `nUSD settle failed: ${JSON.stringify(settledF.data)}`);
+const afterF = await nusdChannels();
+assert(Math.abs(afterF.shipperBroker.offeredTlcCkb - beforeF.offeredTlcCkb) < 0.000001, "nUSD hold was not released on Shipper -> Broker after settle");
+const receiptF = afterF.receipts.find((r) => r.loadId === loadF.id);
+assert(receiptF, "No receipt recorded for the nUSD load");
+assert(receiptF.asset === "nUSD", `Receipt asset is ${receiptF.asset}, expected nUSD`);
+assert(receiptF.shipperPaidCkb === 216 && receiptF.brokerFeeCkb === 16 && receiptF.carrierNetCkb === 200, `Receipt amounts wrong: ${JSON.stringify(receiptF)}`);
+assert(receiptF.detentionTotalCkb === settledF.data.load.detentionTotalCkb, "Receipt detention differs from the load's");
+const cellTxF = settledF.data.load.ckbReceiptTxHash;
+assert(cellTxF && cellTxF.startsWith("0x"), "Missing receipt cell tx hash for the nUSD load");
+console.log(`      Settled in ${settledF.data.load.settleElapsedMs}ms | receipt asset=${receiptF.asset} | cell ${cellTxF}`);
+
+// The cell on Pudge must say nUSD too, and R must still hash to H.
+let verifiedF = null;
+for (let i = 0; i < 12; i++) {
+  await sleep(3000);
+  const v = await req("GET", `/api/receipts/verify/${cellTxF}`);
+  if (v.ok && v.data.sha256Valid) {
+    verifiedF = v.data;
+    if (v.data.txStatus === "committed") break;
+  }
+}
+assert(verifiedF && verifiedF.sha256Valid, "Could not verify the nUSD receipt cell via Pudge RPC");
+assert(verifiedF.payload.asset === "nUSD", `On-chain cell asset is ${verifiedF.payload.asset}, expected nUSD`);
+assert(verifiedF.payload.carrierNetCkb === 200 && verifiedF.payload.shipperPaidCkb === 216, "On-chain cell amounts differ from the load");
+console.log(`      RPC Verified: status=${verifiedF.txStatus}, sha256Valid=${verifiedF.sha256Valid}, cell asset=${verifiedF.payload.asset}`);
+
+proof.scenarios.nusdStablecoinSettlement = {
+  loadId: loadF.id,
+  asset: settledF.data.load.asset,
+  carrierNet: loadF.carrierNetCkb,
+  brokerFeeBps: 800,
+  brokerFee: loadF.brokerFeeCkb,
+  shipperTotalHeld: heldF.offeredTlcCkb - beforeF.offeredTlcCkb,
+  detentionTicks: settledF.data.load.detentionTicksCount,
+  detentionTotal: settledF.data.load.detentionTotalCkb,
+  settleElapsedMs: settledF.data.load.settleElapsedMs,
+  receiptAsset: receiptF.asset,
+  ckbReceiptTxHash: cellTxF,
+  ckbTxStatus: verifiedF.txStatus,
+  cellAsset: verifiedF.payload.asset,
+  sha256Valid: verifiedF.sha256Valid,
+  dockKeyMadeByClient: true,
 };
 
 const outPath = path.resolve("evidence/p5-e2e-proof.json");

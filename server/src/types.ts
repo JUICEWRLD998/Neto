@@ -1,3 +1,10 @@
+/**
+ * What a load settles in. CKB is the default. nUSD is a test stablecoin (xUDT) issued on Pudge
+ * for this project. Every amount field named "...Ckb" on a load, tick, receipt or channel is in
+ * whole units of that record's own `asset`; the field names are kept so stored data and the API stay stable.
+ */
+export type Asset = "CKB" | "nUSD";
+
 export type LoadStatus =
   | "DRAFT"
   | "LOCKED"
@@ -69,13 +76,17 @@ export interface PassportData {
   legalName: string | null;
   fmcsa: FmcsaRecord | null;
   loadsDelivered: number;
+  /** CKB loads only. Other assets are never added in: see byAsset. */
   totalFreightCkb: number;
   detentionEarnedCkb: number;
+  /** One row per asset the carrier was paid in. */
+  byAsset: { asset: Asset; loadsDelivered: number; freight: number; detention: number }[];
   avgSettleMs: number | null;
   ownNodeSettles: number;
   receipts: {
     loadId: string;
     corridor: string;
+    asset: Asset;
     txHash: string;
     explorerUrl: string;
     settledAt: string;
@@ -105,6 +116,8 @@ export interface LoadRecord {
   brokerName: string;
   carrierName: string;
   dockName: string;
+  /** What this load settles in. Old rows without it are CKB. */
+  asset: Asset;
   carrierNetCkb: number;
   brokerFeeBps: number;
   brokerFeeCkb: number;
@@ -148,6 +161,7 @@ export interface LoadRecord {
 
 export interface ChannelSnapshot {
   id: string;
+  asset: Asset;
   label: string;
   from: PartyRole;
   to: PartyRole;
@@ -166,6 +180,8 @@ export interface PodReceipt {
   id: string;
   loadId: string;
   corridor: string;
+  /** What the amounts below are in. Receipts from before nUSD are CKB. */
+  asset: Asset;
   proto: string;
   paymentHash: string;
   preimage: string;
@@ -198,6 +214,8 @@ export interface NodeSummary {
 export interface SystemSnapshot {
   engineMode: "P1_SANDBOX_STUB" | "LIVE_FIBER_TESTNET";
   engineLabel: string;
+  /** Assets this server can settle right now (nUSD needs its three channels open). */
+  assets: Asset[];
   network: string;
   /** True when the API runs with NETO_DEMO_TOOLS=1: attack-broker, reset and rebalance are enabled. */
   demoTools: boolean;

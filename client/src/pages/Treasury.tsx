@@ -5,8 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
-import { formatCkb, shortHash } from "@/lib/utils";
-import type { SystemSnapshot, TreasuryResponse } from "@/types";
+import { formatAmount, shortHash } from "@/lib/utils";
+import type { Asset, SystemSnapshot, TreasuryResponse } from "@/types";
 
 interface TreasuryProps {
   snapshot: SystemSnapshot | null;
@@ -54,7 +54,10 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
   };
 
   const channels = snapshot?.channels ?? treasury?.channels ?? [];
-  const totalChannelCapacity = channels.reduce((s, c) => s + c.capacityCkb, 0);
+  // Channel money is shown per asset: CKB and nUSD are different units and are never summed.
+  const channelAssets = (["CKB", "nUSD"] as Asset[]).filter((a) => channels.some((c) => c.asset === a));
+  const capacityOf = (a: Asset) =>
+    channels.filter((c) => c.asset === a).reduce((s, c) => s + c.capacityCkb, 0);
   const totalOnChain = (treasury?.chain.wallets ?? []).reduce((s, w) => s + w.onChainCkb, 0);
 
   return (
@@ -114,7 +117,10 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
         <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div className="text-[12px] text-[var(--text-secondary)]">Channel capacity</div>
           <div className="mt-1.5 text-xl font-semibold text-[var(--text-primary)]">
-            {formatCkb(totalChannelCapacity)}
+            {channelAssets.length === 0 && "—"}
+            {channelAssets.map((a) => (
+              <div key={a}>{formatAmount(capacityOf(a), a)}</div>
+            ))}
           </div>
           <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
             {channels.length} active channels
@@ -122,9 +128,9 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
         </div>
 
         <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-          <div className="text-[12px] text-[var(--text-secondary)]">L1 reserve wallets</div>
+          <div className="text-[12px] text-[var(--text-secondary)]">L1 reserve wallets (CKB)</div>
           <div className="mt-1.5 text-xl font-semibold text-[var(--text-primary)]">
-            {totalOnChain > 0 ? formatCkb(totalOnChain) : "—"}
+            {totalOnChain > 0 ? formatAmount(totalOnChain, "CKB") : "—"}
           </div>
           <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">3 participant accounts</div>
         </div>
@@ -133,7 +139,16 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
       {/* Active Channels */}
       <div className="space-y-3">
         <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">Payment channels</h2>
-        <ChannelStrip channels={channels} />
+        {channelAssets.map((a) => (
+          <div key={a} className="space-y-2">
+            {channelAssets.length > 1 && (
+              <h3 className="text-[12px] font-medium text-[var(--text-secondary)]">
+                {a === "nUSD" ? "nUSD channels (test stablecoin)" : "CKB channels"}
+              </h3>
+            )}
+            <ChannelStrip channels={channels.filter((c) => c.asset === a)} />
+          </div>
+        ))}
       </div>
 
       {/* Participant Nodes & Wallets */}
@@ -153,7 +168,7 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
                 <th className="px-5 py-3 font-medium">Participant</th>
                 <th className="px-5 py-3 font-medium">Node pubkey</th>
                 <th className="px-5 py-3 font-medium">CKB L1 address</th>
-                <th className="px-5 py-3 text-right font-medium">L1 balance</th>
+                <th className="px-5 py-3 text-right font-medium">L1 CKB balance</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -193,7 +208,7 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
                       )}
                     </td>
                     <td className="px-5 py-3.5 text-right font-medium text-[var(--text-primary)]">
-                      {wallet ? formatCkb(wallet.onChainCkb) : "—"}
+                      {wallet ? formatAmount(wallet.onChainCkb, "CKB") : "—"}
                     </td>
                   </tr>
                 );

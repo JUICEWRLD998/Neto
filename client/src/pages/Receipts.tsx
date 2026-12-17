@@ -15,8 +15,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
-import { formatCkb, shortHash } from "@/lib/utils";
-import type { PodReceipt, SystemSnapshot, VerifiedOnChainPodCell } from "@/types";
+import { formatAmount, shortHash } from "@/lib/utils";
+import type { Asset, PodReceipt, SystemSnapshot, VerifiedOnChainPodCell } from "@/types";
 
 interface ReceiptsProps {
   snapshot: SystemSnapshot | null;
@@ -50,6 +50,8 @@ export function Receipts({ snapshot }: ReceiptsProps) {
   } | null>(null);
 
   const receipts = snapshot?.receipts ?? [];
+  // Cells minted before nUSD carry no asset: they are CKB.
+  const cellAsset: Asset = onChainResult?.cell.payload.asset ?? "CKB";
   const [searchParams] = useSearchParams();
   const autoTxRan = useRef<string | null>(null);
 
@@ -126,14 +128,14 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .badge{display:inline-block;padding:2px 8px;border-radius:4px;background:#dcfae5;color:#04250e;font-size:11px;font-weight:600}
 </style></head><body>
 <h1>FMCSA 49 CFR § 371.3 Broker Transaction &amp; POD Certificate</h1>
-<div class="sub">Neto Non-Custodial Fiber Settlement · Load #${r.loadId} · ${r.corridor}</div>
+<div class="sub">Neto Non-Custodial Fiber Settlement · Load #${r.loadId} · ${r.corridor} · settled in ${r.asset}${r.asset === "nUSD" ? " (test stablecoin on Pudge)" : ""}</div>
 <span class="badge">SHA256(R) == H VERIFIED ON CKB PUDGE TESTNET</span>
 <table>
   <tr><th>Disclosure Field</th><th>Settled Amount</th></tr>
-  <tr><td>Shipper total paid</td><td><strong>${r.shipperPaidCkb} CKB ($${(r.shipperPaidCkb * 15).toFixed(2)})</strong></td></tr>
-  <tr><td>Broker hop fee (${(r.brokerFeeBps / 100).toFixed(1)}%)</td><td><strong>${r.brokerFeeCkb} CKB ($${(r.brokerFeeCkb * 15).toFixed(2)})</strong></td></tr>
-  <tr><td>Carrier net paid</td><td><strong>${r.carrierNetCkb} CKB ($${(r.carrierNetCkb * 15).toFixed(2)})</strong></td></tr>
-  <tr><td>Dock detention (${r.detentionTicks} ticks, 0% skim)</td><td><strong>${r.detentionTotalCkb} CKB</strong></td></tr>
+  <tr><td>Shipper total paid</td><td><strong>${r.shipperPaidCkb} ${r.asset}</strong></td></tr>
+  <tr><td>Broker hop fee (${(r.brokerFeeBps / 100).toFixed(1)}%)</td><td><strong>${r.brokerFeeCkb} ${r.asset}</strong></td></tr>
+  <tr><td>Carrier net paid</td><td><strong>${r.carrierNetCkb} ${r.asset}</strong></td></tr>
+  <tr><td>Dock detention (${r.detentionTicks} ticks, 0% skim)</td><td><strong>${r.detentionTotalCkb} ${r.asset}</strong></td></tr>
   ${r.sealNumber ? `<tr><td>Dock inspection</td><td>${r.sealNumber} · ${r.reeferTempF ?? ""} · ${r.inspectorName ?? ""}</td></tr>` : ""}
   <tr><td>Settled at (UTC)</td><td>${r.settledAt}</td></tr>
 </table>
@@ -231,20 +233,20 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
                   <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>Shipper paid</span>
                     <span className="text-[var(--text-primary)]">
-                      {formatCkb(onChainResult.cell.payload.shipperPaidCkb)}
+                      {formatAmount(onChainResult.cell.payload.shipperPaidCkb, cellAsset)}
                     </span>
                   </div>
                   <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>Broker fee</span>
                     <span className="text-[var(--text-primary)]">
-                      {formatCkb(onChainResult.cell.payload.brokerFeeCkb)}
+                      {formatAmount(onChainResult.cell.payload.brokerFeeCkb, cellAsset)}
                     </span>
                   </div>
                   <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>Carrier net + detention</span>
                     <span className="text-[var(--status-success-text)]">
-                      {formatCkb(onChainResult.cell.payload.carrierNetCkb)} +{" "}
-                      {formatCkb(onChainResult.cell.payload.detentionTotalCkb)}
+                      {formatAmount(onChainResult.cell.payload.carrierNetCkb, cellAsset)} +{" "}
+                      {formatAmount(onChainResult.cell.payload.detentionTotalCkb, cellAsset)}
                     </span>
                   </div>
                 </div>
@@ -252,7 +254,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
                 <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-1.5 text-[12px]">
                   <div className="font-medium text-[var(--text-primary)]">On-chain cell</div>
                   <div className="flex justify-between text-[var(--text-secondary)]">
-                    <span>Capacity</span>
+                    <span>Cell capacity (always CKB)</span>
                     <span className="text-[var(--text-primary)]">
                       {onChainResult.cell.capacityCkb.toFixed(2)} CKB
                     </span>
@@ -338,7 +340,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
                   <div className="flex justify-between py-2">
                     <span className="text-[var(--text-secondary)]">Shipper paid</span>
                     <span className="font-medium text-[var(--text-primary)]">
-                      {formatCkb(r.shipperPaidCkb)}
+                      {formatAmount(r.shipperPaidCkb, r.asset)}
                     </span>
                   </div>
                   <div className="flex justify-between py-2">
@@ -346,13 +348,13 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
                       Broker fee ({(r.brokerFeeBps / 100).toFixed(1)}%)
                     </span>
                     <span className="font-medium text-[var(--text-primary)]">
-                      {formatCkb(r.brokerFeeCkb)}
+                      {formatAmount(r.brokerFeeCkb, r.asset)}
                     </span>
                   </div>
                   <div className="flex justify-between py-2">
                     <span className="text-[var(--text-secondary)]">Carrier net</span>
                     <span className="font-medium text-[var(--status-success-text)]">
-                      {formatCkb(r.carrierNetCkb)}
+                      {formatAmount(r.carrierNetCkb, r.asset)}
                     </span>
                   </div>
                   <div className="flex justify-between py-2">
@@ -360,7 +362,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
                       Detention ({r.detentionTicks} ticks)
                     </span>
                     <span className="font-medium text-[var(--text-primary)]">
-                      {formatCkb(r.detentionTotalCkb)}
+                      {formatAmount(r.detentionTotalCkb, r.asset)}
                     </span>
                   </div>
                 </div>

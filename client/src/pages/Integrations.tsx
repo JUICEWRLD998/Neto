@@ -121,10 +121,11 @@ const ENDPOINTS: Endpoint[] = [
   "destination": "Memphis, TN",
   "equipment": "53' Dry Van",
   "dockName": "<receiving dock>",
-  "carrierNetCkb": 60,        // 1 to 300
+  "asset": "CKB",             // optional: "CKB" (default) or "nUSD" (test stablecoin)
+  "carrierNetCkb": 60,        // in the asset: CKB 1 to 300, nUSD 1 to 5000 (2 decimals)
   "brokerFeeBps": 750,        // 100 to 2000
   "detentionFreeHours": 2,
-  "detentionRateCkbPerHour": 30,
+  "detentionRateCkbPerHour": 30, // per hour, in the asset (up to 600)
   "dispatchImmediately": true,
   "paymentHash": "0x9f2c…e1"  // SHA256(R)
 }`,
@@ -332,6 +333,7 @@ X-Neto-Signature: sha256=3c1f…a9
   "event": "load.settled",
   "loadId": "1042",
   "txHash": "0x4be1…",
+  "asset": "CKB",
   "carrierNetCkb": 60,
   "settledAt": "2026-12-17T10:30:00.000Z"
 }`;

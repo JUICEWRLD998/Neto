@@ -164,6 +164,7 @@ export class NetoDatabase {
 
     return rows.map((row) => {
       const base = JSON.parse(row.payload) as Omit<LoadRecord, "ticks" | "events">;
+      base.asset ??= "CKB"; // rows saved before nUSD settle in CKB
       const tickRows = this.db
         .prepare(`SELECT payload FROM detention_ticks WHERE load_id = ? ORDER BY tick_number ASC`)
         .all(base.id) as Array<{ payload: string }>;
@@ -183,7 +184,11 @@ export class NetoDatabase {
     const rows = this.db
       .prepare(`SELECT payload FROM receipts ORDER BY settled_at DESC`)
       .all() as Array<{ payload: string }>;
-    return rows.map((r) => JSON.parse(r.payload) as PodReceipt);
+    return rows.map((r) => {
+      const receipt = JSON.parse(r.payload) as PodReceipt;
+      receipt.asset ??= "CKB"; // receipts from before nUSD are CKB
+      return receipt;
+    });
   }
 
   purgeSimulatedReceipts(): void {

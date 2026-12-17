@@ -1,4 +1,5 @@
-import type { LoadStatus } from "../types.js";
+import { ASSET_UNITS } from "../assets.js";
+import type { Asset, LoadStatus } from "../types.js";
 
 const VALID_TRANSITIONS: Record<LoadStatus, readonly LoadStatus[]> = {
   DRAFT: ["LOCKED"],
@@ -35,9 +36,11 @@ export function assertCanTransition(from: LoadStatus, to: LoadStatus, actionLabe
   }
 }
 
+/** Amounts are whole units of `asset` (the "Ckb" in the field names is historical). */
 export function computeFreightEconomics(
   carrierNetCkb: number,
-  brokerFeeBps: number
+  brokerFeeBps: number,
+  asset: Asset = "CKB"
 ): FreightEconomics {
   if (!Number.isFinite(carrierNetCkb) || carrierNetCkb <= 0) {
     throw new Error("carrierNetCkb must be a positive number");
@@ -46,8 +49,10 @@ export function computeFreightEconomics(
     throw new Error("brokerFeeBps must be between 0 and 2500 (25%)");
   }
   const brokerFeePpm = Math.round(brokerFeeBps * 100); // 800 bps -> 80,000 ppm (8.0%)
-  const brokerFeeCkb = Number(((carrierNetCkb * brokerFeeBps) / 10000).toFixed(4));
-  const shipperTotalCkb = Number((carrierNetCkb + brokerFeeCkb).toFixed(4));
+  // nUSD keeps all 6 of its decimals, so the recorded fee is exactly the fee Fiber charges.
+  const digits = ASSET_UNITS[asset].digits;
+  const brokerFeeCkb = Number(((carrierNetCkb * brokerFeeBps) / 10000).toFixed(digits));
+  const shipperTotalCkb = Number((carrierNetCkb + brokerFeeCkb).toFixed(digits));
 
   return {
     carrierNetCkb,

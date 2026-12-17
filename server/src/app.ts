@@ -1,6 +1,7 @@
 import { ccc } from "@ckb-ccc/core";
 import cors from "@fastify/cors";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+import { ASSETS, carrierNetProblem, isAsset } from "./assets.js";
 import { verifyPodCellOnChain } from "./ckb/pod-cell.js";
 import { fetchChainTreasury } from "./ckb/treasury.js";
 import { demoToolsEnabled, maxLoadsPerHour } from "./config.js";
@@ -60,6 +61,7 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
         error: err.message,
         code: err.code,
         channelLabel: err.channelLabel,
+        asset: err.asset,
         requiredCkb: err.requiredCkb,
         availableCkb: err.availableCkb,
         shortfallCkb: err.shortfallCkb,
@@ -80,6 +82,7 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
       engineMode: snap.engineMode,
       engineLabel: snap.engineLabel,
       network: snap.network,
+      assets: snap.assets,
       demoTools: snap.demoTools,
       nodes: snap.nodes.map((n) => ({ role: n.role, nodeName: n.nodeName, pubkey: n.pubkey })),
       timestamp: new Date().toISOString(),
@@ -207,6 +210,8 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
       brokerName?: string;
       carrierName?: string;
       dockName?: string;
+      /** "CKB" (default) or "nUSD". Every amount below is in whole units of it. */
+      asset?: string;
       carrierNetCkb?: number;
       brokerFeeBps?: number;
       freeTimeSec?: number;
@@ -216,7 +221,7 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
       carrierDot?: string;
       /** Real hours of free time (mapped to the testnet clock). */
       detentionFreeHours?: number;
-      /** Detention rate in CKB per real hour (mapped to CKB per tick). */
+      /** Detention rate per real hour in the load's asset (mapped to units per tick). */
       detentionRateCkbPerHour?: number;
       /** Integration path: lock at once. Needs paymentHash (H from the dock's device). */
       dispatchImmediately?: boolean;
@@ -262,15 +267,18 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
           error: "The payee carrier's USDOT number is required (carrierDot, or \"(DOT-1234567)\" in carrierName)",
         });
       }
+      const asset = body.asset === undefined || body.asset === null || body.asset === "" ? "CKB" : body.asset;
+      if (!isAsset(asset)) {
+        return reply.code(400).send({ error: `asset must be one of ${ASSETS.join(", ")}` });
+      }
       const carrierNetCkb = Number(body.carrierNetCkb);
       const brokerFeeBps = Number(body.brokerFeeBps);
       const freeTimeSec = body.freeTimeSec !== undefined ? Number(body.freeTimeSec) : undefined;
       const detentionRateCkbPerTick =
         body.detentionRateCkbPerTick !== undefined ? Number(body.detentionRateCkbPerTick) : undefined;
 
-      if (!Number.isFinite(carrierNetCkb) || carrierNetCkb <= 0 || carrierNetCkb > 300) {
-        return reply.code(400).send({ error: "carrierNetCkb must be between 1 and 300 CKB" });
-      }
+      const netProblem = carrierNetProblem(asset, carrierNetCkb);
+      if (netProblem) return reply.code(400).send({ error: netProblem });
       if (!Number.isFinite(brokerFeeBps) || brokerFeeBps < 100 || brokerFeeBps > 2000) {
         return reply.code(400).send({ error: "brokerFeeBps must be between 100 (1%) and 2000 (20%)" });
       }
@@ -300,6 +308,7 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
           body.detentionRateCkbPerHour !== undefined ? Number(body.detentionRateCkbPerHour) : undefined,
         reference: body.reference,
         ...required,
+        asset,
         carrierName,
         carrierNetCkb,
         brokerFeeBps,

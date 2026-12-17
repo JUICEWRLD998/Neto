@@ -89,6 +89,9 @@ function DocHeader({ title, load, note }: { title: string; load: LoadRecord; not
   );
 }
 
+/** A number in the load's asset: nUSD keeps up to 6 decimals, so a disclosed fee is never rounded away. */
+const amt = (n: number, asset: LoadRecord["asset"]) => num(n, asset === "nUSD" ? 6 : 2);
+
 function carrierIds(load: LoadRecord) {
   const dot = load.carrierCheck?.presentedDot || load.carrierCheck?.expectedDot || null;
   const mc = load.carrierCheck?.fmcsa?.mc || null;
@@ -99,8 +102,8 @@ function RateConfirmation({ load }: { load: LoadRecord }) {
   const t = detentionTerms(load);
   const ids = carrierIds(load);
   const rows: Array<[string, string]> = [
-    ["Carrier net (line haul)", num(load.carrierNetCkb)],
-    [`Broker hop fee (${num(load.brokerFeeBps / 100)}%, disclosed)`, num(load.brokerFeeCkb)],
+    ["Carrier net (line haul)", amt(load.carrierNetCkb, load.asset)],
+    [`Broker hop fee (${num(load.brokerFeeBps / 100)}%, disclosed)`, amt(load.brokerFeeCkb, load.asset)],
   ];
   return (
     <>
@@ -131,7 +134,7 @@ function RateConfirmation({ load }: { load: LoadRecord }) {
           <thead>
             <tr className="border-b border-neutral-300 text-left text-[11px] font-medium text-neutral-500">
               <th className="py-1.5 font-semibold">Item</th>
-              <th className="py-1.5 text-right font-semibold">CKB</th>
+              <th className="py-1.5 text-right font-semibold">{load.asset}</th>
             </tr>
           </thead>
           <tbody className="tabular-nums">
@@ -143,12 +146,13 @@ function RateConfirmation({ load }: { load: LoadRecord }) {
             ))}
             <tr className="font-bold">
               <td className="py-2">Total payable by shipper</td>
-              <td className="py-2 text-right">{num(load.shipperTotalCkb)}</td>
+              <td className="py-2 text-right">{amt(load.shipperTotalCkb, load.asset)}</td>
             </tr>
           </tbody>
         </table>
         <p className="mt-2 text-[11px] text-neutral-500">
-          Amounts are in CKB. Broker fee is disclosed up front; the carrier
+          Amounts are in {load.asset}
+          {load.asset === "nUSD" && ", a test stablecoin issued on Pudge for this project"}. Broker fee is disclosed up front; the carrier
           receives the full carrier net.
         </p>
       </Section>
@@ -156,8 +160,8 @@ function RateConfirmation({ load }: { load: LoadRecord }) {
         <Grid>
           <Field label="Free time">{fmtDuration(t.freeSec)} at the dock</Field>
           <Field label="Detention rate">
-            {num(t.perTick)} CKB per {fmtDuration(t.interval)} tick
-            {t.perHour > 0 && ` (${num(t.perHour)} CKB per hour)`}
+            {amt(t.perTick, load.asset)} {load.asset} per {fmtDuration(t.interval)} tick
+            {t.perHour > 0 && ` (${amt(t.perHour, load.asset)} ${load.asset} per hour)`}
           </Field>
         </Grid>
         <p className="mt-2 text-[11px] text-neutral-500">
@@ -283,8 +287,8 @@ function ProofOfDelivery({ load, receipt }: { load: LoadRecord; receipt: PodRece
           </Section>
           <Section title="Payment">
             <Grid>
-              <Field label="Carrier net">{num(receipt?.carrierNetCkb ?? load.carrierNetCkb)} CKB</Field>
-              <Field label="Detention paid">{num(receipt?.detentionTotalCkb ?? load.detentionTotalCkb)} CKB ({receipt?.detentionTicks ?? load.detentionTicksCount} ticks)</Field>
+              <Field label="Carrier net">{amt(receipt?.carrierNetCkb ?? load.carrierNetCkb, load.asset)} {load.asset}</Field>
+              <Field label="Detention paid">{amt(receipt?.detentionTotalCkb ?? load.detentionTotalCkb, load.asset)} {load.asset} ({receipt?.detentionTicks ?? load.detentionTicksCount} ticks)</Field>
             </Grid>
           </Section>
           <Section title="Cryptographic proof">
