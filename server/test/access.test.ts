@@ -371,3 +371,78 @@ describe("Load creation rate limit", () => {
     assert.equal(limiter.allow("a", t0 + 3_600_001), true);
   });
 });
+
+describe("One-time dock link", () => {
+  it("swaps the invite token for a fresh one and the old one stops working", async () => {
+    const { call, createLoad } = await makeApp();
+    const { load, tokens } = await createLoad();
+
+    const claim = await call("POST", `/api/loads/${load.id}/dock-claim`, tokens.dock, {});
+    assert.equal(claim.statusCode, 200, claim.body);
+    const fresh = claim.json().dockToken as string;
+    assert.match(fresh, /^[0-9a-f]{64}$/);
+    assert.notEqual(fresh, tokens.dock);
+
+    const dock = ConsigneeVault.generateDockKey();
+    const withOld = await call("POST", `/api/loads/${load.id}/dock-hash`, tokens.dock, { paymentHash: dock.paymentHash });
+    assert.equal(withOld.statusCode, 403);
+    const withFresh = await call("POST", `/api/loads/${load.id}/dock-hash`, fresh, { paymentHash: dock.paymentHash });
+    assert.equal(withFresh.statusCode, 200, withFresh.body);
+    // The owner token is untouched.
+    const lock = await call("POST", `/api/loads/${load.id}/dispatch`, tokens.owner, {});
+    assert.equal(lock.statusCode, 200, lock.body);
+  });
+
+  it("refuses the owner token and a missing token", async () => {
+    const { call, createLoad } = await makeApp();
+    const { load, tokens } = await createLoad();
+    assert.equal((await call("POST", `/api/loads/${load.id}/dock-claim`, undefined, {})).statusCode, 401);
+    assert.equal((await call("POST", `/api/loads/${load.id}/dock-claim`, tokens.owner, {})).statusCode, 403);
+  });
+});
+
+describe("Webhook admin key", () => {
+  it("is closed with no admin key unless test tools are on", async () => {
+    delete process.env.NETO_ADMIN_TOKEN;
+    const { call } = await makeApp();
+    const res = await call("GET", "/api/webhooks");
+    assert.equal(res.statusCode, 403);
+    assert.equal(res.json().code, "ADMIN_DISABLED");
+    process.env.NETO_DEMO_TOOLS = "1";
+    assert.equal((await call("GET", "/api/webhooks")).statusCode, 200);
+  });
+
+  it("needs the exact key when NETO_ADMIN_TOKEN is set", async () => {
+    process.env.NETO_ADMIN_TOKEN = "operator-key";
+    try {
+      const { app } = await makeApp();
+      const get = (key?: string) =>
+        app.inject({ method: "GET", url: "/api/webhooks", headers: key ? { "x-neto-admin": key } : {} });
+      assert.equal((await get()).statusCode, 401);
+      assert.equal((await get("wrong")).statusCode, 401);
+      assert.equal((await get("operator-key")).statusCode, 200);
+    } finally {
+      delete process.env.NETO_ADMIN_TOKEN;
+    }
+  });
+});
+
+describe("Inspection fields", () => {
+  it("keep blank fields as 'Not recorded' and never invent a seal, temperature or inspector", async () => {
+    const { call, createLoad } = await makeApp();
+    const dock = ConsigneeVault.generateDockKey();
+    const { load, tokens } = await createLoad();
+    await call("POST", `/api/loads/${load.id}/dock-hash`, tokens.dock, { paymentHash: dock.paymentHash });
+    await call("POST", `/api/loads/${load.id}/dispatch`, tokens.owner, {});
+    await call("POST", `/api/loads/${load.id}/arrive-dock`, tokens.dock, {});
+    await call("POST", `/api/loads/${load.id}/carrier-check`, tokens.dock, { dot: "DOT-3910421" });
+    const res = await call("POST", `/api/loads/${load.id}/reveal-pod`, undefined, { preimage: dock.preimage });
+    assert.equal(res.statusCode, 200, res.body);
+    const body = res.body;
+    assert.ok(!/Okafor|Bay B-14|Ambient \(Dry\)|-9\.2/.test(body), "invented inspection value present");
+    const inspection = res.json().load.inspection;
+    assert.equal(inspection.sealNumber, "Not recorded");
+    assert.equal(inspection.reeferTempF, "Not recorded");
+    assert.equal(inspection.inspectorName, "Not recorded");
+  });
+});

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -107,10 +107,18 @@ function Notice({
  */
 export function DockPage({ snapshot, onSnapshot }: DockPageProps) {
   const { id = "" } = useParams();
-  const [hasToken] = useState(() => {
-    ingestDockInvite(id);
-    return !!getToken(id, "dock");
-  });
+  // Opening the invite swaps its token for a fresh one on the server. Wait for that before any action.
+  const [claim] = useState(() => ingestDockInvite(id));
+  const [claimed, setClaimed] = useState(claim === null);
+  useEffect(() => {
+    if (!claim) return;
+    let live = true;
+    void claim.finally(() => live && setClaimed(true));
+    return () => {
+      live = false;
+    };
+  }, [claim]);
+  const hasToken = claimed && !!getToken(id, "dock");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [presentedDot, setPresentedDot] = useState("");
@@ -465,7 +473,7 @@ export function DockPage({ snapshot, onSnapshot }: DockPageProps) {
                   size="lg"
                   variant="emerald"
                   className="w-full"
-                  disabled={busy !== null}
+                  disabled={busy !== null || !sealNumber.trim() || !inspectorName.trim()}
                   onClick={() =>
                     void run("release", () =>
                       netoApi.revealPod(load.id, dockKey.preimage, {

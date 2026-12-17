@@ -116,6 +116,8 @@ export interface CoordinatorOptions {
   countdownStepMs?: number;
 }
 
+const NOT_RECORDED = "Not recorded";
+
 export class NetoCoordinator {
   private db: NetoDatabase;
   private gateway: SettlementGateway;
@@ -429,6 +431,17 @@ export class NetoCoordinator {
       this.db.saveTokenHash(loadId, role, hashToken(tokens[role]));
     }
     return tokens;
+  }
+
+  /**
+   * The dock exchanges the token from its invite link for a fresh one. The old token stops working,
+   * so whoever made the invite cannot keep acting as the dock after the real dock has opened it.
+   */
+  claimDockToken(loadId: string): string {
+    this.getLoadOrThrow(loadId);
+    const fresh = crypto.randomBytes(32).toString("hex");
+    this.db.saveTokenHash(loadId, "dock", hashToken(fresh));
+    return fresh;
   }
 
   /** Constant-time check. Loads without stored tokens (created before role tokens) never pass. */
@@ -844,11 +857,10 @@ export class NetoCoordinator {
     load.settledVia = settledVia;
     this.channels = settled.channels;
     const settledAt = new Date().toISOString();
-    const sealNumber = inspectionInput?.sealNumber?.trim() || `SL-${load.id.replace(/\D/g, "")}8`;
-    const reeferTempF =
-      inspectionInput?.reeferTempF?.trim() ||
-      (load.equipment.toLowerCase().includes("reefer") ? "-9.2°F (In Spec)" : "Ambient (Dry)");
-    const inspectorName = inspectionInput?.inspectorName?.trim() || "D. Okafor · Bay B-14";
+    // Blank stays blank: the receipt must never hold a value the dock did not enter.
+    const sealNumber = inspectionInput?.sealNumber?.trim() || NOT_RECORDED;
+    const reeferTempF = inspectionInput?.reeferTempF?.trim() || NOT_RECORDED;
+    const inspectorName = inspectionInput?.inspectorName?.trim() || NOT_RECORDED;
 
     load.preimageRevealed = preimageR;
     // For own-node settles Neto only observes the result, so it does not claim a settle time.
@@ -859,7 +871,7 @@ export class NetoCoordinator {
       reeferTempF,
       inspectorName,
       condition: "INTACT",
-      notes: inspectionInput?.notes?.trim() || "Cargo seal verified intact; POD preimage R released.",
+      notes: inspectionInput?.notes?.trim() || "",
       inspectedAt: settledAt,
     };
     load.updatedAt = settledAt;
@@ -884,19 +896,31 @@ export class NetoCoordinator {
       settledAt,
     };
 
+    // The Fiber payment has already settled and cannot be undone, so a failed mint is retried.
+    // In live mode a receipt that never reached CKB is reported as missing, never replaced by a simulated one.
     let minted;
-    try {
-      minted = await this.minter.mintPodReceiptCell(mintInput, { carrierAddress: load.carrierAddress });
-    } catch (mintErr) {
-      const fallback = new SimulatedCkbPodCellMinter();
-      minted = await fallback.mintPodReceiptCell(mintInput);
+    let mintError: Error | null = null;
+    for (let attempt = 1; attempt <= 3 && !minted; attempt++) {
+      try {
+        minted = await this.minter.mintPodReceiptCell(mintInput, { carrierAddress: load.carrierAddress });
+      } catch (err) {
+        mintError = err as Error;
+        if (attempt < 3) await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+    if (!minted) {
+      if (this.minter instanceof SimulatedCkbPodCellMinter) throw mintError;
       this.pushEvent(
         load,
         "system",
         "info",
-        "CKB L1 receipt broadcast deferred",
-        `Fiber settlement succeeded; CKB L1 mint fell back due to RPC error: ${(mintErr as Error).message}`
+        "CKB receipt not written",
+        `The payment settled on Fiber, but the receipt cell could not be written to CKB after 3 tries: ${mintError?.message ?? "unknown error"}. No on-chain receipt exists for this load.`
       );
+      this.db.saveLoad(load);
+      this.broadcast();
+      this.webhooks.notifyLoad("load.settled", load);
+      return load;
     }
 
     load.ckbReceiptTxHash = minted.txHash;
@@ -993,8 +1017,8 @@ export class NetoCoordinator {
     const cancelled = await this.gateway.cancelHoldInvoice(load.paymentHash);
 
     const now = new Date().toISOString();
-    const reason = rejection?.reason?.trim() || "Broken trailer seal / out-of-range reefer temperature";
-    const inspectorName = rejection?.inspectorName?.trim() || "D. Okafor · Bay B-14";
+    const reason = rejection?.reason?.trim() || "No reason given";
+    const inspectorName = rejection?.inspectorName?.trim() || NOT_RECORDED;
 
     this.channels = cancelled.channels;
     load.cancelElapsedMs = cancelled.cancelElapsedMs;

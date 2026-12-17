@@ -1,10 +1,11 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { ccc } from "@ckb-ccc/core";
 import cors from "@fastify/cors";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { ASSETS, carrierNetProblem, isAsset } from "./assets.js";
 import { verifyPodCellOnChain } from "./ckb/pod-cell.js";
 import { fetchChainTreasury } from "./ckb/treasury.js";
-import { demoToolsEnabled, maxLoadsPerHour } from "./config.js";
+import { adminToken, demoToolsEnabled, maxLoadsPerHour } from "./config.js";
 import { normalizeDot, payeeDot, type NetoCoordinator } from "./engine.js";
 import { CoordinatorError } from "./errors.js";
 import { InsufficientLiquidityError } from "./fiber/gateway.js";
@@ -26,7 +27,7 @@ type IdParams = { Params: { id: string } };
 /** Routes only. Starting the server and wiring the Fiber gateway stay in index.ts. */
 export async function buildApp(coordinator: NetoCoordinator, options: AppOptions = {}) {
   const app = Fastify({ logger: options.logger ?? false, trustProxy: options.trustProxy ?? false });
-  await app.register(cors, { origin: true, allowedHeaders: ["Content-Type", "X-Neto-Token"] });
+  await app.register(cors, { origin: true, allowedHeaders: ["Content-Type", "X-Neto-Token", "X-Neto-Admin"] });
 
   const loadLimiter = new HourlyLimiter(options.maxLoadsPerHour ?? maxLoadsPerHour());
 
@@ -45,6 +46,24 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
           .send({ error: "This token does not allow this action on this load", code: "TOKEN_INVALID" });
       }
     };
+
+  // Webhooks are server-wide and carry every load's events, so they need the operator's key.
+  const requireAdmin = async (request: FastifyRequest, reply: FastifyReply) => {
+    const key = adminToken();
+    if (!key) {
+      if (demoToolsEnabled()) return;
+      return reply.code(403).send({
+        error: "Webhooks are switched off on this server (set NETO_ADMIN_TOKEN to enable them)",
+        code: "ADMIN_DISABLED",
+      });
+    }
+    const given = request.headers["x-neto-admin"];
+    const a = Buffer.from(createHash("sha256").update(typeof given === "string" ? given : "").digest("hex"));
+    const b = Buffer.from(createHash("sha256").update(key).digest("hex"));
+    if (!timingSafeEqual(a, b)) {
+      return reply.code(401).send({ error: "This action needs the server's admin key", code: "ADMIN_REQUIRED" });
+    }
+  };
 
   const requireDemoTools = async (_request: FastifyRequest, reply: FastifyReply) => {
     if (!demoToolsEnabled()) {
@@ -138,7 +157,7 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
     return buildPassport(dot, loads, receipts, fmcsa);
   });
 
-  app.post<{ Body: { url?: string } }>("/api/webhooks", async (request, reply) => {
+  app.post<{ Body: { url?: string } }>("/api/webhooks", { preHandler: requireAdmin }, async (request, reply) => {
     try {
       return await coordinator.webhooks.create(request.body?.url);
     } catch (err) {
@@ -146,16 +165,16 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
     }
   });
 
-  app.get("/api/webhooks", async () => ({ webhooks: coordinator.webhooks.list() }));
+  app.get("/api/webhooks", { preHandler: requireAdmin }, async () => ({ webhooks: coordinator.webhooks.list() }));
 
-  app.delete<{ Params: { id: string } }>("/api/webhooks/:id", async (request, reply) => {
+  app.delete<{ Params: { id: string } }>("/api/webhooks/:id", { preHandler: requireAdmin }, async (request, reply) => {
     if (!coordinator.webhooks.remove(request.params.id)) {
       return reply.code(404).send({ error: "Webhook not found" });
     }
     return { ok: true };
   });
 
-  app.post<{ Params: { id: string } }>("/api/webhooks/:id/test", async (request, reply) => {
+  app.post<{ Params: { id: string } }>("/api/webhooks/:id/test", { preHandler: requireAdmin }, async (request, reply) => {
     try {
       return await coordinator.webhooks.ping(request.params.id);
     } catch (err) {
@@ -320,6 +339,15 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
         load = await coordinator.dispatchAndLock(load.id, body.paymentHash);
       }
       return { load, state: coordinator.getSnapshot(), tokens };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  // The dock swaps the token from its invite link for a fresh one, so the invite stops working.
+  app.post<IdParams>("/api/loads/:id/dock-claim", { preHandler: requireRole("dock") }, async (request, reply) => {
+    try {
+      return { dockToken: coordinator.claimDockToken(request.params.id) };
     } catch (err) {
       return sendError(reply, err);
     }

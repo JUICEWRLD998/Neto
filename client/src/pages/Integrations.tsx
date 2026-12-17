@@ -14,7 +14,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { netoApi } from "@/lib/api";
+import { getAdminKey, netoApi, setAdminKey } from "@/lib/api";
 import type { WebhookRecord } from "@/types";
 
 /* ---------- syntax-styled code block ---------- */
@@ -458,6 +458,21 @@ function WebhookManager() {
         </Button>
       </CardHeader>
       <CardContent className="space-y-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <label htmlFor="admin-key" className="text-[13px] text-[var(--text-secondary)]">
+            Admin key
+          </label>
+          <input
+            id="admin-key"
+            type="password"
+            defaultValue={getAdminKey()}
+            onChange={(e) => setAdminKey(e.target.value.trim())}
+            onBlur={() => void refresh()}
+            placeholder="Set by the operator as NETO_ADMIN_TOKEN"
+            autoComplete="off"
+            className="h-9 flex-1 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 font-mono text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+          />
+        </div>
         <form onSubmit={add} className="flex flex-col gap-2 sm:flex-row">
           <label htmlFor="webhook-url" className="sr-only">
             Webhook endpoint URL

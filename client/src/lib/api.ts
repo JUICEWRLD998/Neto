@@ -52,12 +52,42 @@ export function dockInviteUrl(loadId: string): string | null {
  * Read #t=<token> from the address bar, keep it for this load, then strip the fragment.
  * Safe to call more than once: after the first call the fragment is gone.
  */
-export function ingestDockInvite(loadId: string): void {
+const pendingClaims = new Map<string, Promise<void>>();
+
+export function ingestDockInvite(loadId: string): Promise<void> | null {
   const m = window.location.hash.match(/(?:^#|&)t=([0-9a-fA-F]{16,128})/);
-  if (!m) return;
+  if (!m) return pendingClaims.get(loadId) ?? null;
   setTokens(loadId, { dock: m[1].toLowerCase() });
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  // Swap the invite token for a fresh one so the link the dispatcher holds stops working.
+  // If the swap fails the invite token stays, and the page still works until the next error.
+  const claim = fetch(`${API_BASE}/api/loads/${encodeURIComponent(loadId)}/dock-claim`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Neto-Token": m[1].toLowerCase() },
+    body: "{}",
+  })
+    .then(async (res) => {
+      if (!res.ok) return;
+      const data = (await res.json()) as { dockToken?: string };
+      if (data.dockToken) setTokens(loadId, { dock: data.dockToken });
+    })
+    .catch(() => undefined);
+  pendingClaims.set(loadId, claim);
+  return claim;
 }
+
+/* ---------- operator key for server-wide settings (webhooks) ---------- */
+
+const ADMIN_KEY = "neto.adminKey";
+export const getAdminKey = (): string => localStorage.getItem(ADMIN_KEY) ?? "";
+export const setAdminKey = (key: string): void => {
+  if (key) localStorage.setItem(ADMIN_KEY, key);
+  else localStorage.removeItem(ADMIN_KEY);
+};
+const adminHeaders = (): Record<string, string> => {
+  const k = getAdminKey();
+  return k ? { "X-Neto-Admin": k } : {};
+};
 
 /* ---------- errors ---------- */
 
@@ -68,6 +98,8 @@ const CODE_MESSAGES: Record<string, string> = {
     "This device's access is not valid for that step. Ask whoever created the load for a fresh invite link.",
   DOCK_HASH_MISSING: "The dock has not registered its release key yet.",
   DEMO_TOOLS_DISABLED: "Test tools are switched off on this server.",
+  ADMIN_DISABLED: "Webhooks are switched off on this server. The operator turns them on with an admin key.",
+  ADMIN_REQUIRED: "Enter this server's admin key to manage webhooks.",
   RATE_LIMITED: "Too many loads were created from this network in the last hour. Try again later.",
 };
 
@@ -83,6 +115,8 @@ export class NetoApiError extends Error {
 }
 
 interface PostOptions {
+  /** Send the operator's admin key as X-Neto-Admin. */
+  admin?: boolean;
   /** Send the stored token for this load and role as X-Neto-Token. */
   auth?: { loadId: string; role: TokenRole };
 }
@@ -93,6 +127,7 @@ async function postJson<T>(url: string, body?: unknown, opts: PostOptions = {}):
     const token = getToken(opts.auth.loadId, opts.auth.role);
     if (token) headers["X-Neto-Token"] = token;
   }
+  if (opts.admin) Object.assign(headers, adminHeaders());
   const res = await fetch(`${API_BASE}${url}`, {
     method: "POST",
     headers,
@@ -117,10 +152,15 @@ async function postJson<T>(url: string, body?: unknown, opts: PostOptions = {}):
   return data as T;
 }
 
-async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(`${API_BASE}${url}`);
+async function getJson<T>(url: string, admin = false): Promise<T> {
+  const res = await fetch(`${API_BASE}${url}`, { headers: admin ? adminHeaders() : {} });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : `Request failed (${res.status})`);
+  if (!res.ok) {
+    const code = typeof data.code === "string" ? data.code : null;
+    throw new Error(
+      (code && CODE_MESSAGES[code]) || (typeof data.error === "string" ? data.error : `Request failed (${res.status})`)
+    );
+  }
   return data as T;
 }
 
@@ -129,13 +169,17 @@ type LoadResponse = { load: LoadRecord; state: SystemSnapshot };
 export const netoApi = {
   getFmcsa: (dot: string) => getJson<FmcsaRecord>(`/api/fmcsa/${encodeURIComponent(dot.trim())}`),
   getPassport: (dot: string) => getJson<PassportData>(`/api/passport/${encodeURIComponent(dot.trim())}`),
-  listWebhooks: async () => (await getJson<{ webhooks: WebhookRecord[] }>("/api/webhooks")).webhooks,
-  createWebhook: (url: string) => postJson<WebhookRecord>("/api/webhooks", { url }),
+  listWebhooks: async () => (await getJson<{ webhooks: WebhookRecord[] }>("/api/webhooks", true)).webhooks,
+  createWebhook: (url: string) => postJson<WebhookRecord>("/api/webhooks", { url }, { admin: true }),
   deleteWebhook: async (id: string) => {
-    const res = await fetch(`${API_BASE}/api/webhooks/${encodeURIComponent(id)}`, { method: "DELETE" });
+    const res = await fetch(`${API_BASE}/api/webhooks/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: adminHeaders(),
+    });
     if (!res.ok) throw new Error(`Could not delete webhook (${res.status})`);
   },
-  testWebhook: (id: string) => postJson<WebhookRecord>(`/api/webhooks/${encodeURIComponent(id)}/test`),
+  testWebhook: (id: string) =>
+    postJson<WebhookRecord>(`/api/webhooks/${encodeURIComponent(id)}/test`, undefined, { admin: true }),
   getState: async (): Promise<SystemSnapshot> => {
     const res = await fetch(`${API_BASE}/api/state`);
     if (!res.ok) {
