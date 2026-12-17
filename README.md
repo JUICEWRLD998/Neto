@@ -24,7 +24,7 @@ Four parties, three devices. The dispatcher (shipper or broker side) uses the co
 |---|---|---|
 | 1. Draft | Dispatcher | Creates the load (parties, carrier USDOT number, carrier net amount, broker fee, detention terms). The server returns an owner token and a dock token once, and stores only their SHA-256 hashes. |
 | 2. Dock registers its hash | Dock | Opens the dock link on its own device (`/dock/:id#t=<dock token>`). The device makes a random key **R** and sends only **H = SHA256(R)**. R stays in that browser's local storage. |
-| 2b. Fund the load | Shipper | Connects a CKB testnet wallet in the browser (JoyID, MetaMask, UniSat and others through the CCC connector) and sends one transfer to Neto's deposit address. The server checks the transaction on chain: committed, paid to the deposit address, large enough, never used before, and it records the paying address for refunds. Neto's nodes hold this deposit until the dock releases it or the load is rejected. This step is custodial. |
+| 2b. Fund the load | Shipper | Connects a CKB testnet wallet in the browser (JoyID, MetaMask, UniSat and others through the CCC connector) and sends one transfer to Neto's deposit address. The server checks the transaction on chain: committed, paid to the deposit address, large enough, never used before, and it records the paying address for refunds. Every wallet load has its own exact amount (for example 109.00004819 CKB, with a unique tail), and only that exact amount verifies, so nobody can post someone else's deposit for their own load. Neto's nodes hold this deposit until the dock releases it or the load is rejected. This step is custodial. |
 | 3. Lock escrow | Dispatcher | Locks the payment to the dock's H: one hold invoice on the carrier node, paid by the shipper through the broker as a trampoline hop. The broker fee is checked with `dry_run` first. The broker forwards a hash-locked payment it cannot settle. Locking is refused until H exists and the deposit is verified. |
 | 4. Arrive | Dock | Confirms the truck at the door. After free time, detention streams to the carrier as one Fiber `keysend` per tick, with the load ID and timestamp in `custom_records`, over a direct shipper-to-carrier channel. |
 | 5. Check the carrier | Dock | Types the USDOT number shown on the truck. Release is refused until it equals the payee carrier's USDOT on the load. With an FMCSA web key set, release is also refused for an INACTIVE or unknown authority. |
@@ -62,7 +62,8 @@ What Neto does not do: prove who the payee carrier really is. The dispatcher typ
 | nUSD, a test stablecoin | Working, test path | A per-load option. nUSD is a token we issued on Pudge for this project, funded from Neto's test pool, not from a wallet. Live run: 216 nUSD locked, two detention keysends, settled, and a receipt cell marked nUSD. Production would use a real USD stablecoin issued as a UDT on CKB. |
 | Settle on the carrier's own `fnn` node | Working | `scripts/own-carrier-settle.mjs`; run live. Neto records the result and does not claim a settle time. |
 | Reject cargo and unlock the shipper | Working | Run live (`cancel_invoice`). Detention already streamed is not reversed. |
-| Refund when the hold expires (24 hour final expiry) | Configured, not tested | The expiry is set on the invoice and the route (`FINAL_EXPIRY_DELTA_MS`). We never waited for an expiry on testnet. The refund itself is Fiber's behaviour. |
+| Hold expiry | Working on testnet | A watcher cancels a hold that nobody released after `NETO_HOLD_TTL_MINUTES` (default 23 hours, under Fiber's 24 hour final expiry), refunds a wallet deposit on chain and records "Hold expired" on the timeline. Live run with a 1 minute limit: cancelled about 85 seconds after the lock. The refund on an expiry cancel uses the same path as a reject. |
+| Fiber's own refund at the 24 hour final expiry | Configured, not tested | The expiry is set on the invoice and the route (`FINAL_EXPIRY_DELTA_MS`). We never waited for an expiry on testnet. The refund itself is Fiber's behaviour. |
 | Insufficient liquidity | Working | Run live: HTTP 409 with the exact shortfall and no state change. |
 | Receipt cell on CKB L1 | Working | Read back and checked live (SHA256(R) = H from chain data). A failed mint is retried three times. After that the load shows that no on-chain receipt exists; a simulated receipt is never stored in live mode. |
 | Webhooks (`load.settled`, `load.cancelled`) | Unit tests only | HMAC-signed, retried twice. Never delivered to a real external endpoint. The webhook routes need the operator's admin key (`NETO_ADMIN_TOKEN`). |
@@ -123,6 +124,10 @@ Environment variables the server reads:
 | `NETO_MODE` | `live` fails at start if the nodes are unreachable. `sandbox` forces Sandbox Replay and a simulated receipt minter. Unset: try live, fall back to sandbox. |
 | `NETO_DEMO_TOOLS` | `1` enables the test tools `attack-broker`, `reset` and `rebalance`. Off by default; they answer 403 `DEMO_TOOLS_DISABLED`. |
 | `NETO_MAX_LOADS_PER_HOUR` | Load creations allowed per client IP per hour. Default 20. |
+| `NETO_HOLD_TTL_MINUTES` | How long a locked hold may wait for the dock before the watcher cancels it. Default 1380 (23 hours), minimum 1. |
+| `NETO_ADMIN_TOKEN` | Operator key for the webhook routes, sent as `X-Neto-Admin`. |
+| `OPENROUTER_API_KEY` | Switches on the read-only assistant. Put it in `server/.env` (gitignored), never in the browser. |
+| `OPENROUTER_MODEL` | Model for the assistant. Default `google/gemini-3.8-flash`. |
 | `NETO_TRUST_PROXY` | `1` when the API sits behind a reverse proxy, so the client IP comes from `X-Forwarded-For`. |
 | `FMCSA_WEBKEY` | FMCSA QCMobile web key. Without it the authority is UNVERIFIED. |
 | `NETO_ALLOW_PRIVATE_WEBHOOKS` | `1` lets webhooks point at localhost or private addresses. For local testing only. |
@@ -165,7 +170,7 @@ Limits today:
 - **Reads are public.** Anyone who can reach the API can read load records and receipts. Load actions need role tokens and webhooks need the admin key.
 - **Detention is a demo.** The clock is compressed, the trigger is a button, and the stream needs a direct shipper-to-carrier channel. Production would need a check-in signed by the dock or an ELD event, and routing through a liquidity provider.
 - **Liquidity.** A lock needs the full amount available on both hops. The lock path also moves channel balance between our own nodes before locking, which is a demo convenience that cannot exist between independent parties.
-- **Receipt cost and privacy.** The receipt is a plain data cell with readable amounts and the released key R. Each of the two live receipts above holds about 583 bytes of data and locks 644 or 646 CKB of capacity (read from the chain). The wallet that pays for receipts runs dry after enough of them.
+- **Receipt cost and privacy.** The receipt is a plain data cell with readable amounts and the released key R. The first two live receipts above hold about 583 bytes of data and lock 644 or 646 CKB of capacity (read from the chain). New receipts use a compact binary format of 127 bytes plus the load id (134 bytes for a typical id) and lock about 195 CKB. They no longer store seal, temperature and inspector text on chain; a hash of the full record is stored instead and the server keeps the details. The wallet that pays for receipts runs dry after enough of them.
 - **Receipts from earlier runs.** The own-node receipt `NT-5742` on chain holds inspection values that an older version of the server filled in when the dock left fields blank. Today blank fields are stored as "Not recorded" and the dock must enter seal and inspector before release.
 - **Per-load limits.** Wallet-funded CKB loads need at least 100 CKB carrier pay. The broker fee ranges from 1 to 20 percent.
 
@@ -175,7 +180,7 @@ Roadmap, in the order it would be done:
 2. Run the FMCSA lookup against the live API with a real key and record the result.
 3. Talk to brokers, carriers and dock staff and record what they say, with permission.
 4. Replace the detention button with a dock-signed check-in.
-5. Store only a receipt hash on CKB and keep details off-chain for the parties. Today each receipt cell costs about 640 CKB.
+5. Store only a receipt hash on CKB and keep details off-chain for the parties. Done in part: each receipt cell now locks about 195 CKB instead of about 640.
 
 Revenue would come from a per-load settlement fee. No price has been tested with anyone.
 

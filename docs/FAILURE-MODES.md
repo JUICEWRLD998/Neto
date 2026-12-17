@@ -48,13 +48,13 @@ For each failure: what triggers it, what the code does, what the evidence shows,
 
 **Evidence.** None for this exact case. It follows from the code (`client/src/lib/dock-key.ts`, `rejectDamagedLoad`). If R was lost but the dock token is also gone, the dock needs a fresh link from the dispatcher, who holds a copy of the dock token.
 
-## Hold expiry (24 hours)
+## Hold expiry
 
-**Trigger.** The hold stays unsettled and uncancelled for the full final expiry.
+**Trigger.** The hold stays unsettled and uncancelled past `holdExpiresAt`. The default limit is 23 hours (`NETO_HOLD_TTL_MINUTES`, 1380), set under Fiber's own 24 hour final expiry.
 
-**Behaviour.** The invoice and the route are created with a 24 hour final expiry (`FINAL_EXPIRY_DELTA_MS` in `server/src/fiber/gateway.ts`). Fiber is expected to return the shipper's funds when the hash-locked payment times out. Neto has no code that watches for expiry. The load stays `LOCKED`, `AT_DOCK` or `DETENTION` in Neto's records, and there is no expired status. After expiry, a release or reject call would fail at the node.
+**Behaviour.** The invoice and the route are created with a 24 hour final expiry (`FINAL_EXPIRY_DELTA_MS` in `server/src/fiber/gateway.ts`). A watcher in the server checks every 30 seconds. For a load still `LOCKED`, `AT_DOCK` or `DETENTION` past its limit it stops the detention stream, runs `cancel_invoice`, sets the load to `CANCELLED`, writes a "Hold expired" event, refunds a wallet deposit on chain to the paying address (minus detention already streamed and a 0.001 CKB reserve) and sends the `load.cancelled` webhook. If the cancel fails at the node, the load stays in escrow, the timeline says so once and the next sweep tries again. Fiber's own 24 hour expiry stays as a backstop.
 
-**Evidence.** None. We have not waited out an expiry on testnet, and the refund is Fiber's behaviour, not something Neto implements.
+**Evidence.** Live run with a 1 minute limit: the load was locked at 19:16:53 and cancelled at 19:18:18 UTC with the "Hold expired" event, and the Fiber payment was unlocked. Unit tests in `server/test/hold-expiry.test.ts` cover refunds, settled loads left alone and a single run per load. Not run on testnet: the full 23 hour wait, and an expiry of a wallet-funded load (the refund path is the one a reject uses).
 
 ## Receipt cell mint fails
 
@@ -70,7 +70,7 @@ Receipt mints run one at a time, and each waits up to 90 seconds for the previou
 
 **Trigger.** The wallet that pays for receipt cells does not have enough free CKB.
 
-**Behaviour.** By default the minter key is the carrier node's wallet (`CKB_MINTER_PRIVATE_KEY` overrides it). A receipt cell holds its data on chain, and a CKB cell needs one CKB of capacity per byte it occupies. The two receipts from the 2026-12-17 live run hold 583 and 585 bytes of data and lock 644 and 646 CKB (read from the chain with `get_transaction`), so each cell locks several hundred CKB. When a receipt is locked to the carrier's own address the capacity goes to the carrier and not to the minter. When `completeInputsByCapacity` cannot find enough, the mint fails and the previous section applies. The evidence runs did not pass a carrier address, so those receipts are locked to the minter wallet. The Treasury page shows wallet balances.
+**Behaviour.** By default the minter key is the carrier node's wallet (`CKB_MINTER_PRIVATE_KEY` overrides it). A receipt cell holds its data on chain, and a CKB cell needs one CKB of capacity per byte it occupies. The first two receipts from the 2026-12-17 live run held 583 and 585 bytes of data and locked 644 and 646 CKB (read from the chain with `get_transaction`). The current compact format (version 2) holds 134 bytes for a typical load id and locks about 195 CKB. When a receipt is locked to the carrier's own address the capacity goes to the carrier and not to the minter. When `completeInputsByCapacity` cannot find enough, the mint fails and the previous section applies. The evidence runs did not pass a carrier address, so those receipts are locked to the minter wallet. The Treasury page shows wallet balances.
 
 **Evidence.** Not exercised on purpose. Check balances before a long run.
 
@@ -101,12 +101,12 @@ Evidence: the own-node receipt `0x85de022b…20aa` (`NT-5742`) carries seal `SL-
 | Failure | What the code does |
 |---|---|
 | Deposit transaction is still pending | `POST /api/loads/:id/funding` waits about 20 seconds, then answers 202 and the client asks again. |
-| Deposit too small, wrong address, or the paying address cannot be read | 400 with `DEPOSIT_TOO_SMALL`, `DEPOSIT_NOT_FOUND` or `FUNDER_UNKNOWN`. Nothing is recorded. |
+| Deposit is not the exact amount, goes to the wrong address, or the paying address cannot be read | 400 with `DEPOSIT_AMOUNT_MISMATCH`, `DEPOSIT_NOT_FOUND` or `FUNDER_UNKNOWN`. Nothing is recorded. |
 | Same deposit posted for a second load | 409 `DEPOSIT_ALREADY_USED`. |
 | Lock before funding | 409 `FUNDING_REQUIRED`. |
 | Carrier payout fails after settle | Fiber settlement stands. The payout is retried three times, then shown as `payout_failed` with the reason. `POST /api/loads/:id/payout-retry` tries again. |
 | Refund fails after reject or cancel | Retried three times, then `refund_failed`. `POST /api/loads/:id/refund-retry` tries again. |
-| Carrier wallet has too little CKB for a payout or a receipt | Payout shows failed with "Insufficient CKB"; the receipt step reports that no on-chain receipt exists. Each receipt cell locks about 640 CKB. |
+| Carrier wallet has too little CKB for a payout or a receipt | Payout shows failed with "Insufficient CKB"; the receipt step reports that no on-chain receipt exists. Each receipt cell locks about 195 CKB. |
 | Receipt cell cannot be written | Retried three times. In live mode the load then says no receipt exists. A simulated receipt is never stored. |
 
 Evidence: scenario G of `scripts/p5-e2e-verify.mjs` ran a real deposit, a committed payout of 101 CKB (100 plus 1 detention) and a committed refund. The paths for a stalled payout and for a restart in the middle of a payout have unit tests only.

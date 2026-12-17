@@ -44,7 +44,7 @@ const h = "0x" + crypto.createHash("sha256").update(Buffer.from(p.preimage.slice
 console.log(t.tx_status.status, p.loadId, "sha256(preimage) == paymentHash:", h === p.paymentHash);
 ```
 
-   Output observed when this snippet logic was run on 2026-12-17 for the first receipt: status `committed`, load `NT-5133`, match `true`. The data is 583 bytes and the cell capacity is 644 CKB.
+   Output observed when this snippet logic was run on 2026-12-17 for the first receipt: status `committed`, load `NT-5133`, match `true`. The data is 583 bytes and the cell capacity is 644 CKB. That is the first receipt format (a JSON text). Newer receipts use a compact binary format (version byte 0x02, 134 bytes for a typical load id); the same check applies: read R and H from the cell and compare SHA256(R) with H.
 4. Run the unit tests (no nodes, no network): `pnpm install` then `pnpm test`. Test files are `server/test/access.test.ts`, `integrations.test.ts`, `load-machine.test.ts`.
 5. To reproduce the live run you need three funded testnet nodes. See "Run it" and README.
 
@@ -73,7 +73,7 @@ The event lists nine criteria and has not published weights. Same names as the a
 - Claim: the flow from draft to settlement, rejection and receipt works end to end on testnet.
 - Evidence: `evidence/p5-e2e-proof.json`, scenarios `happyPathAndRogueBroker` (line 5), `doubleBrokerCaughtAtDock` (26), `rejectedCargoCancelInvoice` (36), `insufficientLiquidityGraceful` (42), `carrierOwnNodeSettle` (108), `nusdStablecoinSettlement` (115), `walletFundedPayoutAndRefund` (132). Driver: `scripts/p5-e2e-verify.mjs`.
 - Check: read the JSON. The run requires the API with `NETO_DEMO_TOOLS=1` and live nodes.
-- Gaps: FMCSA live lookup, webhook delivery to a real endpoint, hold expiry and a stalled hop were never run on testnet.
+- Gaps: FMCSA live lookup, webhook delivery to a real endpoint and a stalled hop were never run on testnet. Hold expiry ran live with a 1 minute limit.
 
 ### User flow and experience
 
@@ -160,9 +160,9 @@ The event lists nine criteria and has not published weights. Same names as the a
 - The payee's USDOT number is typed by the dispatcher and is not bound to the payee's wallet or node.
 - The dispatcher receives both the owner token and the dock token, so a dispatcher can register its own hash. The dock page shows when a hash came from another device. It does not prevent it.
 - Read routes are public. Webhook routes need the admin key.
-- No test covers a stalled hop, a hold expiry, a failed receipt mint, or a server restart in live mode.
+- No test covers a stalled hop, a failed receipt mint, or a server restart in live mode. Hold expiry has unit tests and one live run with a short limit.
 - The own-node settle path does not re-run the carrier check on the server.
-- Receipt cells are public, contain R after settlement, and lock about 644 CKB each.
+- Receipt cells are public, contain R after settlement, and lock about 195 CKB each (644 CKB for the first two, which used the old format).
 - No customer interviews, no hosted link.
 
 ## Repo map
@@ -194,6 +194,6 @@ pnpm dev:client        # web app on port 5173
 pnpm p5:verify         # live suite; API must run with NETO_DEMO_TOOLS=1
 ```
 
-Environment names: `NETO_MODE`, `NETO_DEMO_TOOLS`, `NETO_MAX_LOADS_PER_HOUR`, `NETO_TRUST_PROXY`, `FMCSA_WEBKEY`, `NETO_ALLOW_PRIVATE_WEBHOOKS`, `FIBER_SHIPPER_RPC`, `FIBER_BROKER_RPC`, `FIBER_CARRIER_RPC`, `CKB_MINTER_PRIVATE_KEY`, `NETO_CKB_MINT`, `PORT`, `HOST`. Meanings are in README.md.
+Environment names: `NETO_MODE`, `NETO_DEMO_TOOLS`, `NETO_MAX_LOADS_PER_HOUR`, `NETO_HOLD_TTL_MINUTES`, `NETO_ADMIN_TOKEN`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `NETO_TRUST_PROXY`, `FMCSA_WEBKEY`, `NETO_ALLOW_PRIVATE_WEBHOOKS`, `FIBER_SHIPPER_RPC`, `FIBER_BROKER_RPC`, `FIBER_CARRIER_RPC`, `CKB_MINTER_PRIVATE_KEY`, `NETO_CKB_MINT`, `PORT`, `HOST`. Meanings are in README.md.
 
 Expected: `GET /api/health` returns `engineMode` `LIVE_FIBER_TESTNET` when the nodes are up. The live suite prints each scenario and rewrites `evidence/p5-e2e-proof.json`.

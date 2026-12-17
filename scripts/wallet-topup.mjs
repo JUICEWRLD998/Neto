@@ -1,5 +1,5 @@
 // Moves testnet CKB between the three demo wallets on Pudge.
-// Each CKB receipt cell locks about 640 CKB in the carrier wallet, so it drains fast.
+// Each CKB receipt cell locks about 195 CKB in the carrier wallet, so it drains fast.
 // Usage: node scripts/wallet-topup.mjs <from-role> <to-role> <ckb>
 //   e.g. node scripts/wallet-topup.mjs shipper carrier 3000
 import fs from "node:fs";
