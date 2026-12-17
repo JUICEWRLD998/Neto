@@ -299,8 +299,9 @@ export function Passport({ snapshot }: { snapshot: SystemSnapshot | null }) {
           </CardHeader>
           <CardContent className="space-y-3 text-[13px] leading-relaxed text-[var(--text-secondary)]">
             <p>
-              Every number on this page is computed from on-chain proof-of-delivery receipts.
-              Nobody at Neto, and nobody at the carrier, can edit it.
+              Every number on this page is added up from settled loads. Each load links to its
+              proof-of-delivery receipt on CKB, so you can check any of them yourself instead of
+              trusting this page.
             </p>
             <ol className="list-decimal space-y-1.5 pl-5">
               <li>Check the FMCSA authority badge against the USDOT number.</li>
