@@ -26,7 +26,7 @@ Pointer note: line numbers are given for files that were not being edited at the
 
 Steps 1 to 3 need no keys, no server and no nodes.
 
-1. Open `evidence/p5-e2e-proof.json`. Check `scenarios.happyPathAndRogueBroker.rogueBrokerRejected` is `true` (line 8), `settleElapsedMs` is 113 (line 12), `dockHashSource` is `dock-device` (line 18).
+1. Open `evidence/p5-e2e-proof.json`. Check `scenarios.happyPathAndRogueBroker.rogueBrokerRejected` is `true` (line 8), `settleElapsedMs` is 108 (line 12), `dockHashSource` is `dock-device` (line 18).
 2. Open the two receipt transactions above on the Pudge explorer. Output 0 holds the receipt data.
 3. Check a receipt against the chain yourself. Save as `verify.mjs`, run `node verify.mjs 0x7b034132961a414dff6fb68efa576fa9d69f47922c028250348c4905500e7a87`:
 
@@ -71,7 +71,7 @@ The event lists nine criteria and has not published weights. Same names as the a
 ### Functional completeness
 
 - Claim: the flow from draft to settlement, rejection and receipt works end to end on testnet.
-- Evidence: `evidence/p5-e2e-proof.json`, scenarios `happyPathAndRogueBroker` (line 5), `doubleBrokerCaughtAtDock` (26), `rejectedCargoCancelInvoice` (36), `insufficientLiquidityGraceful` (42), `carrierOwnNodeSettle` (87). Driver: `scripts/p5-e2e-verify.mjs`.
+- Evidence: `evidence/p5-e2e-proof.json`, scenarios `happyPathAndRogueBroker` (line 5), `doubleBrokerCaughtAtDock` (26), `rejectedCargoCancelInvoice` (36), `insufficientLiquidityGraceful` (42), `carrierOwnNodeSettle` (108), `nusdStablecoinSettlement` (115), `walletFundedPayoutAndRefund` (132). Driver: `scripts/p5-e2e-verify.mjs`.
 - Check: read the JSON. The run requires the API with `NETO_DEMO_TOOLS=1` and live nodes.
 - Gaps: FMCSA live lookup, webhook delivery to a real endpoint, hold expiry and a stalled hop were never run on testnet.
 
@@ -92,7 +92,7 @@ The event lists nine criteria and has not published weights. Same names as the a
 - Claim: the release key is made on the dock's device; the server sees H and sees R only at release; the server refuses an R that does not hash to H; tokens are stored as hashes.
 - Evidence: key creation `client/src/lib/dock-key.ts:43` (`createDockKey`). Key check `server/src/domain/consignee-vault.ts:41` (`assertRelease`). Token issue and check: `issueTokens`, `checkToken` in `server/src/engine.ts`. Guards: `requireRole` in `server/src/app.ts`. Tests: `server/test/access.test.ts:70` (role tokens), `:177` (dock-first hash), `:145` (release is tokenless, R is the capability).
 - Check: `pnpm test`.
-- Gaps: `docs/TRUST-MODEL.md` "Residual risks". The dispatcher receives both tokens, and the webhook routes have no access control.
+- Gaps: `docs/TRUST-MODEL.md` "Residual risks". The dispatcher receives both tokens at creation (the dock link is single use, so a dispatcher who opens it first can pose as the dock). Webhook routes need `NETO_ADMIN_TOKEN`.
 
 ### User friendliness
 
@@ -148,7 +148,7 @@ The event lists nine criteria and has not published weights. Same names as the a
 - **Arrival.** Dock arrival is a button press, not a signed check-in or an ELD event.
 - **Parties in the live run.** The live script uses labelled test parties and USDOT number `99000001`, which no carrier holds (`scripts/p5-e2e-verify.mjs`, `PARTIES`).
 - **Dock in the live run.** The script plays the dock: it makes R and sends only H. No browser drove the live suite.
-- **Hosted carrier node.** Custodial for the carrier's money in that path.
+- **Hosted nodes and wallet funding.** Neto holds the shipper's deposit while a load is in flight and pays the carrier on chain after a hosted settle.
 - **FMCSA.** Not run against the live service.
 - **Documents.** Rate confirmation, bill of lading and proof of delivery pages are rendered views, not signed documents.
 - **Inspection defaults.** A blank seal, temperature or inspector is filled by the server. The own-node receipt `0x85de022b…20aa` shows this on chain. See `docs/FAILURE-MODES.md`.
@@ -159,7 +159,7 @@ The event lists nine criteria and has not published weights. Same names as the a
 - Testnet only. One operator.
 - The payee's USDOT number is typed by the dispatcher and is not bound to the payee's wallet or node.
 - The dispatcher receives both the owner token and the dock token, so a dispatcher can register its own hash. The dock page shows when a hash came from another device. It does not prevent it.
-- Webhook routes and read routes have no access control.
+- Read routes are public. Webhook routes need the admin key.
 - No test covers a stalled hop, a hold expiry, a failed receipt mint, or a server restart in live mode.
 - The own-node settle path does not re-run the carrier check on the server.
 - Receipt cells are public, contain R after settlement, and lock about 644 CKB each.
