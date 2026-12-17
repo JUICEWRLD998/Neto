@@ -54,12 +54,21 @@ await req("POST", "/api/channels/rebalance", {});
 // The receiving dock makes R on its own device and gives Neto only H = SHA256(R).
 const keyA = dockKey();
 
+// Test parties: labelled as tests, with a USDOT number no real carrier holds.
+const PARTIES = {
+  shipperName: "E2E test shipper",
+  brokerName: "Neto testnet broker node",
+  carrierName: "E2E test carrier",
+  carrierDot: "99000001",
+  dockName: "E2E test dock",
+};
+
 // 1. Scenario A: Full Happy Path + Rogue Broker Rejection + Live Detention + Atomic POD + CKB Cell
 const createdA = await req("POST", "/api/loads", {
+  ...PARTIES,
   origin: "Dallas, TX",
   destination: "Memphis, TN",
   equipment: "53' Dry Van",
-  dockName: "MidSouth Distribution · Gate 7",
   carrierNetCkb: 35,
   brokerFeeBps: 600, // 6.0% dynamic hop fee!
   freeTimeSec: 3,
@@ -97,7 +106,7 @@ const wrongCarrier = await req("POST", `/api/loads/${loadAId}/carrier-check`, { 
 assert(wrongCarrier.ok && wrongCarrier.data.load.carrierCheck.match === false, "Expected carrier mismatch");
 const blockedRelease = await req("POST", `/api/loads/${loadAId}/reveal-pod`, { preimage: keyA.preimage });
 assert(blockedRelease.status === 400, `Expected release refused after carrier mismatch, got ${blockedRelease.status}`);
-const rightCarrier = await req("POST", `/api/loads/${loadAId}/carrier-check`, { dot: "DOT-3910421" });
+const rightCarrier = await req("POST", `/api/loads/${loadAId}/carrier-check`, { dot: "DOT-99000001" });
 assert(rightCarrier.ok && rightCarrier.data.load.carrierCheck.match === true, "Expected carrier match");
 console.log("      Carrier mismatch at the door: key withheld; forged key refused; right carrier verified");
 
@@ -155,10 +164,10 @@ proof.scenarios.doubleBrokerCaughtAtDock = {
 
 // 2. Scenario B (Failure Mode 2): Rejected / Damaged Cargo -> cancel_invoice instant unlock
 const createdB = await req("POST", "/api/loads", {
+  ...PARTIES,
   origin: "Miami, FL",
   destination: "Charlotte, NC",
   equipment: "53' Reefer",
-  dockName: "Piedmont Fresh Hub · Bay 2",
   carrierNetCkb: 25,
   brokerFeeBps: 800,
   freeTimeSec: 5,
@@ -184,6 +193,7 @@ proof.scenarios.rejectedCargoCancelInvoice = {
 // 3. Scenario C (Failure Mode 3): Insufficient Channel Liquidity -> structured 409 shortfall error
 // Channel capacity is ~400-500 CKB; lock a load first or request 295 CKB while a hold reduces available balance
 const holder = await req("POST", "/api/loads", {
+  ...PARTIES,
   origin: "Austin, TX",
   destination: "Houston, TX",
   equipment: "53' Dry Van",
@@ -195,6 +205,7 @@ const holder = await req("POST", "/api/loads", {
 let shortfallCheck = null;
 try {
   const attempt = await req("POST", "/api/loads", {
+    ...PARTIES,
     origin: "Seattle, WA",
     destination: "Phoenix, AZ",
     equipment: "53' Reefer",
@@ -239,6 +250,7 @@ proof.scenarios.treasuryAndRebalance = {
 // 5. Scenario E: carrier settles on its own fnn node; Neto only records it
 const keyE = dockKey();
 const createdE = await req("POST", "/api/loads", {
+  ...PARTIES,
   origin: "Laredo, TX",
   destination: "Dallas, TX",
   equipment: "53' Dry Van",
