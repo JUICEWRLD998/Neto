@@ -1,0 +1,21 @@
+{
+  "name": "nUSD",
+  "decimals": 6,
+  "network": "CKB Pudge testnet",
+  "typeScript": {
+    "code_hash": "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+    "hash_type": "type",
+    "args": "0x535487bcdccef9bba1a54c1f286c75b7e114f270539850153ef3c06fcd478fdb"
+  },
+  "issuerLockHash": "0x535487bcdccef9bba1a54c1f286c75b7e114f270539850153ef3c06fcd478fdb",
+  "issueTxHash": "0x95d93d3758674730904091b2a500892c0521dff2519ef8215a0464f470bc9c6e",
+  "minted": {
+    "shipper": "100000000000",
+    "broker": "50000000000"
+  },
+  "onChain": {
+    "shipper": "100000000000",
+    "broker": "50000000000"
+  },
+  "issuedAt": "2026-12-17T08:52:23.145Z"
+}

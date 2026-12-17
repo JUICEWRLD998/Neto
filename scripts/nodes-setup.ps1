@@ -27,6 +27,27 @@ $Roles = @(
     @{ Id = "carrier"; Name = "neto-carrier"; P2pPort = 8248; RpcPort = 8247 }
 )
 
+# nUSD (test dollar xUDT issued by scripts/nusd-issue.mjs) joins the UDT whitelist when it exists.
+$NusdBlock = ""
+$NusdFile = Join-Path $RepoRoot "evidence\nusd-token.json"
+if (Test-Path $NusdFile) {
+    $nusd = Get-Content $NusdFile -Raw | ConvertFrom-Json
+    $NusdBlock = @"
+
+    - name: nUSD
+      script:
+        code_hash: $($nusd.typeScript.code_hash)
+        hash_type: $($nusd.typeScript.hash_type)
+        args: $($nusd.typeScript.args)
+      cell_deps:
+        - type_id:
+            code_hash: 0x00000000000000000000000000000000000000000000000000545950455f4944
+            hash_type: type
+            args: 0x44ec8b96663e06cc94c8c468a4d46d7d9af69eaf418f6390c9f11bb763dda0ae
+      auto_accept_amount: 1
+"@
+}
+
 foreach ($role in $Roles) {
     $roleDir = Join-Path $NodesDir $role.Id
     New-Item -ItemType Directory -Force -Path $roleDir | Out-Null
@@ -97,7 +118,7 @@ ckb:
             code_hash: 0x00000000000000000000000000000000000000000000000000545950455f4944
             hash_type: type
             args: 0x97d30b723c0b2c66e9cb8d4d0df4ab5d7222cbb00d4a9a2055ce2e5d7f0d8b0f
-      auto_accept_amount: 1000000000
+      auto_accept_amount: 1000000000$NusdBlock
 
 services:
   - fiber
