@@ -1,0 +1,77 @@
+{
+  "startedAt": "2026-12-17T09:10:55.349Z",
+  "token": "nUSD",
+  "udt": {
+    "code_hash": "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+    "hash_type": "type",
+    "args": "0x535487bcdccef9bba1a54c1f286c75b7e114f270539850153ef3c06fcd478fdb"
+  },
+  "steps": {
+    "channels": {
+      "shipperBroker": {
+        "id": "0x41ef09bca6a05b219f1875812b7791b25a6acc4848048f79ce748e16a5c2c0ed",
+        "fundingTx": "0xe6ccfe42272e97aa02d9d7ea881205094e8a16dd9d119a95722b62f47c8c3942"
+      },
+      "brokerCarrier": {
+        "id": "0x62a7251ddde524594beaffdbc6406e63e5e523c875751852741d4a5252704c03",
+        "fundingTx": "0xef60e5a1417ab03464acf5cd3186c848166064c3b17ae50a89bb7125383c580b",
+        "feePpm": "80000"
+      },
+      "shipperCarrierDirect": {
+        "id": "0x47884aed4cf7f38b20e3936414a995e6117a205163ecf84e674f4c6d291b26ec",
+        "fundingTx": "0x4cd0b7c32c45fb443639b164acc68f08b64235051926a6be538df2116649be46",
+        "private": true
+      }
+    },
+    "hold": {
+      "paymentHash": "0x520891a19c0e6b96b258a8b7fb4d41eebf0a13880fc30ec010725f7ff671c54f",
+      "invoiceAmount": "1500.00",
+      "dryRunFee": "120.00",
+      "disclosedFee": "120.00",
+      "status": "Received",
+      "shipperPaymentStatus": "Created"
+    },
+    "detention": {
+      "ticks": [
+        {
+          "tick": 1,
+          "amount": "5.00",
+          "fee": "0.00",
+          "ms": 448,
+          "paymentHash": "0x284948079d13a361f53afb813a9b95ffa3df8e58f8a0166cebc951d50e9d2276"
+        },
+        {
+          "tick": 2,
+          "amount": "5.00",
+          "fee": "0.00",
+          "ms": 437,
+          "paymentHash": "0xc55a3daa1ea4a0560203e97be5156ff31789d339a098de2f9a7bfa69853f0e49"
+        },
+        {
+          "tick": 3,
+          "amount": "5.00",
+          "fee": "0.00",
+          "ms": 425,
+          "paymentHash": "0x3c7a0213d87f19ec61999760751bb520f8622a18ef3d7ca5830394eb39d16f50"
+        }
+      ],
+      "holdStillReceived": true,
+      "carrierGainedOnDirectChannel": "15.00"
+    },
+    "settle": {
+      "settleMs": 409,
+      "carrierReceived": "1500.00",
+      "brokerNet": "120.00",
+      "shipperPaid": "1620.00",
+      "conservation": "shipperPaid == carrierReceived + brokerNet"
+    },
+    "cancel": {
+      "cancelMs": 435,
+      "inFlightWhileHeld": "1620.00",
+      "inFlightAfterCancel": "0.00",
+      "shipperBalanceUnchanged": true
+    }
+  },
+  "finishedAt": "2026-12-17T09:11:00.278Z",
+  "verdict": "PASS: 3-hop hold, keysend detention, settle and cancel all work in nUSD"
+}
