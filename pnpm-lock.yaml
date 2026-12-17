@@ -14,6 +14,12 @@ importers:
 
   client:
     dependencies:
+      '@fontsource/wix-madefor-display':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/wix-madefor-text':
+        specifier: ^5.3.1
+        version: 5.3.1
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -512,6 +518,12 @@ packages:
 
   '@fastify/proxy-addr@5.1.3':
     resolution: {integrity: sha512-ptgIgB+abBNTs5lsKNvFaKMCauPaTOE6ZIjxJr3FxCLehmYQQKYGg4srwwNICR9QQlFrYw59jWAo+i9GalVCaw==}
+
+  '@fontsource/wix-madefor-display@5.3.1':
+    resolution: {integrity: sha512-XDBpQAw13rGZzSD868u2zKT5uxlMEHye9OlzsbQvfP8lxnqVcGBVXEUrKEfLs43HhHMiUPQ5tAvdAsKMTOtQFQ==}
+
+  '@fontsource/wix-madefor-text@5.3.1':
+    resolution: {integrity: sha512-E5BcKxAFO8c0A8TuDq5EW3NLvDeVm5XcOLkH6Rl8AQqncAKkF/boyJhFWybPvUb1F2nR8tUm5Fw72nKvaOu+7w==}
 
   '@joyid/ckb@1.1.4':
     resolution: {integrity: sha512-8WqcfFd/kfttuaIf2/XsRcmQkEwYLUnZc9UZRcGSVX6GkwzpOLVY5S6Hq+fDXY82lQo9upJGjjudrtcPKYPx3g==}
@@ -1814,6 +1826,10 @@ snapshots:
     dependencies:
       '@fastify/forwarded': 3.1.2
       ipaddr.js: 2.5.0
+
+  '@fontsource/wix-madefor-display@5.3.1': {}
+
+  '@fontsource/wix-madefor-text@5.3.1': {}
 
   '@joyid/ckb@1.1.4(typescript@5.9.3)':
     dependencies:
