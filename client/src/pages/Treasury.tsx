@@ -174,7 +174,7 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
                     >
                       <code>{shortHash(node.pubkey, 12, 8)}</code>
                     </td>
-                    <td className="px-5 py-3.5 font-mono text-[12px]">
+                    <td className="px-5 py-3.5 text-[12px]">
                       {wallet ? (
                         <a
                           href={wallet.explorerUrl}
@@ -187,7 +187,7 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
+                        <span className="text-[var(--text-muted)]">n/a</span>
                       )}
                     </td>
                     <td className="px-5 py-3.5 text-right font-medium text-[var(--text-primary)]">

@@ -55,7 +55,7 @@ export function Home() {
               className="relative overflow-hidden rounded-[12px] bg-[var(--bg-surface)]"
               style={{ boxShadow: "0 0 0 1px var(--img-outline)" }}
             >
-              <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0D1117]">
+              <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--bg-sidebar)]">
                 <img
                   src="/images/hero-terminal.jpg"
                   alt="Intermodal freight container terminal and highway corridor"
@@ -72,17 +72,15 @@ export function Home() {
                   decoding="async"
                   className="hidden h-full w-full object-cover dark:block"
                 />
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#090A0D]/80 via-[#090A0D]/30 to-transparent" />
+              </div>
 
-                <div className="absolute inset-x-4 bottom-4 flex flex-wrap items-center justify-between gap-2 text-[12px] text-white/90">
-                  <span className="font-medium">
-                    Chicago, IL → Atlanta, GA · 53&apos; Reefer
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#090A0D]/75 px-2.5 py-0.5 font-medium text-[#86EFAC] backdrop-blur-sm">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
-                    Settled atomically · 122ms on testnet
-                  </span>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 text-[12px] sm:px-5">
+                <span className="font-medium text-[var(--text-secondary)]">
+                  Chicago, IL to Atlanta, GA, 53&apos; reefer
+                </span>
+                <span className="font-medium text-[var(--status-success-text)]">
+                  Settled in 122ms on testnet
+                </span>
               </div>
 
               <figcaption className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
@@ -174,7 +172,7 @@ export function Home() {
               </h3>
               <p className="text-[14px] leading-relaxed text-[var(--text-secondary)]">
                 Signing delivery releases the dock's key, paying carrier and broker atomically in
-                under 200ms (122–156ms measured on Pudge testnet) and writing a receipt cell on CKB.
+                under 200ms (122 to 156ms measured on Pudge testnet) and writing a receipt cell on CKB.
               </p>
             </div>
           </div>
@@ -191,7 +189,7 @@ export function Home() {
               </h2>
               <p className="mt-2.5 text-[14px] leading-relaxed text-[var(--text-secondary)]">
                 Small carriers lose 3% to factoring, collect under half of dock detention invoices,
-                and face $500M–$700M per year in double-brokering fraud.
+                and face $500M to $700M per year in double-brokering fraud.
               </p>
             </div>
 
@@ -212,7 +210,7 @@ export function Home() {
                       Carrier payout speed
                     </td>
                     <td className="px-4 py-3.5 text-right text-[var(--text-secondary)]">
-                      30–60 days
+                      30 to 60 days
                     </td>
                     <td className="px-4 py-3.5 text-right font-medium text-[var(--status-success-text)]">
                       &lt;200ms at the dock

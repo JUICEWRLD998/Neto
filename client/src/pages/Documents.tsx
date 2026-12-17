@@ -37,7 +37,7 @@ const PRINT_CSS = `
 function Field({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-neutral-500">{label}</dt>
+      <dt className="text-[11px] font-medium text-neutral-500">{label}</dt>
       <dd className={cn("mt-0.5 break-words text-[13px] text-neutral-900", mono && "break-all font-mono text-[11.5px]")}>
         {children}
       </dd>
@@ -48,7 +48,7 @@ function Field({ label, children, mono }: { label: string; children: ReactNode; 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-6">
-      <h3 className="border-b border-neutral-300 pb-1 text-[11px] font-bold uppercase tracking-[0.08em] text-neutral-700">
+      <h3 className="border-b border-neutral-300 pb-1 text-[12px] font-semibold text-neutral-700">
         {title}
       </h3>
       <div className="mt-3">{children}</div>
@@ -76,7 +76,7 @@ function DocHeader({ title, load, note }: { title: string; load: LoadRecord; not
   return (
     <header className="flex flex-wrap items-start justify-between gap-3 border-b-2 border-neutral-900 pb-3">
       <div>
-        <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-neutral-500">Neto freight settlement</div>
+        <div className="text-[12px] font-semibold text-neutral-500">Neto freight settlement</div>
         <h2 className="mt-0.5 text-[22px] font-bold tracking-[-0.02em] text-neutral-900">{title}</h2>
         <p className="mt-0.5 text-[12px] text-neutral-600">{note}</p>
       </div>
@@ -129,7 +129,7 @@ function RateConfirmation({ load, rate }: { load: LoadRecord; rate: number }) {
       <Section title="Rate and fees">
         <table className="w-full text-[13px]">
           <thead>
-            <tr className="border-b border-neutral-300 text-left text-[11px] uppercase tracking-[0.06em] text-neutral-500">
+            <tr className="border-b border-neutral-300 text-left text-[11px] font-medium text-neutral-500">
               <th className="py-1.5 font-semibold">Item</th>
               <th className="py-1.5 text-right font-semibold">CKB</th>
               <th className="py-1.5 text-right font-semibold">USD (testnet scale)</th>

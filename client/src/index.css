@@ -54,8 +54,9 @@
 
   --bar-track: oklch(90% 0.01 75);
   --bar-avail: oklch(60% 0.02 265);
-  --img-outline: rgba(0, 0, 0, 0.08);
+  --img-outline: oklch(0% 0 0 / 0.08);
 
+  --edge-hi: inset 0 1px 0 oklch(100% 0 0 / 0.35);
   --radius-card: 14px;
   --radius-inner: 8px;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -63,7 +64,6 @@
 }
 
 /* Dark: dusk slate, periwinkle for done and focus, apricot for held and waiting */
-.dark,
 :root[data-theme="dark"] {
   --bg-canvas: oklch(17.5% 0.014 268);
   --bg-sidebar: oklch(15% 0.014 268);
@@ -103,7 +103,8 @@
 
   --bar-track: oklch(27% 0.016 266);
   --bar-avail: oklch(50% 0.02 266);
-  --img-outline: rgba(255, 255, 255, 0.1);
+  --img-outline: oklch(100% 0 0 / 0.1);
+  --edge-hi: inset 0 1px 0 oklch(100% 0 0 / 0.28);
 
   color-scheme: dark;
 }

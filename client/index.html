@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -8,12 +8,14 @@
     />
     <meta name="theme-color" content="#13151c" />
     <meta name="color-scheme" content="dark light" />
-    <title>Neto — Freight Settlement on Fiber Network</title>
+    <title>Neto: freight settlement on Fiber Network</title>
+    <meta name="description" content="Freight payment that only the receiving dock can release. A three-hop Fiber hold invoice, live detention streaming to the carrier, and a receipt cell on CKB." />
     <script>
       (function () {
         try {
           var saved = localStorage.getItem("neto-theme");
           var mode = saved === "light" || saved === "dark" ? saved : "dark";
+          document.documentElement.setAttribute("data-theme", mode);
           if (mode === "dark") {
             document.documentElement.classList.add("dark");
           } else {

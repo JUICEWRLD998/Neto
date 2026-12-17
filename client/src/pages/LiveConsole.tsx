@@ -847,7 +847,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                     )}
                   </button>
                 ) : (
-                  <span className="text-[var(--text-muted)]">—</span>
+                  <span className="text-[var(--text-muted)]">n/a</span>
                 )}
               </div>
 
@@ -890,7 +890,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 ) : (
-                  <span className="text-[var(--text-muted)]">—</span>
+                  <span className="text-[var(--text-muted)]">n/a</span>
                 )}
               </div>
             </CardContent>
@@ -902,7 +902,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                 Active channels
               </h2>
               <Link to="/treasury" className="text-[12px] text-[var(--accent-text)] hover:underline">
-                Manage →
+                Manage channels
               </Link>
             </div>
             <ChannelStrip channels={snapshot.channels} loadStatus={load.status} compact />
@@ -918,7 +918,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15, ease: EASE_OUT }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
             onClick={(e) => {
               if (e.target === e.currentTarget) setOwnNodeOpen(false);
             }}
@@ -931,7 +931,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
               animate={{ opacity: 1, transform: "scale(1)" }}
               exit={reduceMotion ? { opacity: 0 } : { opacity: 0, transform: "scale(0.97)" }}
               transition={{ duration: 0.18, ease: EASE_OUT }}
-              className="w-full max-w-xl rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl"
+              className="w-full max-w-xl rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)]"
             >
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
                 <h2

@@ -283,7 +283,7 @@ export function Money({ snapshot }: { snapshot: SystemSnapshot | null }) {
         </CardHeader>
         <CardContent className="space-y-5">
           <fieldset>
-            <legend className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Assumptions (editable)</legend>
+            <legend className="text-[13px] font-semibold text-[var(--text-secondary)]">Assumptions (editable)</legend>
             <div className="mt-2 flex flex-wrap gap-x-8 gap-y-3">
               <NumberInput id="net-days" label="Typical payment wait" value={netDays} onChange={setNetDays} suffix="days (net terms)" min={0} max={120} step={1} />
               <NumberInput id="factor-pct" label="Factoring fee" value={factorPct} onChange={setFactorPct} suffix="% of invoice" min={0} max={15} step={0.1} />

@@ -632,20 +632,20 @@ export function Developers() {
                 </p>
                 {e.body && (
                   <div className="space-y-1">
-                    <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    <div className="text-[12px] font-medium text-[var(--text-muted)]">
                       Request body
                     </div>
                     <CodeBlock code={e.body} label={`${e.path} request body`} />
                   </div>
                 )}
                 <div className="space-y-1">
-                  <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  <div className="text-[12px] font-medium text-[var(--text-muted)]">
                     Example
                   </div>
                   <CodeBlock code={e.curl} label={`${e.path} curl example`} />
                 </div>
                 <div className="space-y-1">
-                  <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  <div className="text-[12px] font-medium text-[var(--text-muted)]">
                     Response
                   </div>
                   <CodeBlock code={e.response} label={`${e.path} example response`} />

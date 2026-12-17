@@ -113,9 +113,6 @@ export function Passport({ snapshot }: { snapshot: SystemSnapshot | null }) {
       {/* Header */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 space-y-2">
-          <div className="text-[12px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-            Carrier passport
-          </div>
           {loading && !data ? (
             <>
               <Skeleton className="h-8 w-72 max-w-full" />
@@ -127,8 +124,8 @@ export function Passport({ snapshot }: { snapshot: SystemSnapshot | null }) {
                 {name ?? `DOT ${dot}`}
               </h1>
               <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--text-secondary)]">
-                <span className="font-mono">USDOT {dot}</span>
-                {data?.fmcsa?.mc && <span className="font-mono">MC {data.fmcsa.mc}</span>}
+                <span className="tabular-nums">USDOT {dot}</span>
+                {data?.fmcsa?.mc && <span className="tabular-nums">MC {data.fmcsa.mc}</span>}
                 {data && authorityBadge(data.fmcsa?.authority)}
               </div>
               {data?.fmcsa && (

@@ -166,9 +166,9 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
             <div className="mx-auto flex max-w-[1160px] flex-col gap-2 px-4 py-6 text-[13px] text-[var(--text-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-6">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium text-[var(--text-primary)]">Neto</span>
-                <span>·</span>
-                <span>Fiber Network v0.10.1 &amp; Nervos CKB</span>
-                <span>·</span>
+                <span className="text-[var(--border-strong)]" aria-hidden="true">|</span>
+                <span>Fiber Network v0.10.1 and Nervos CKB</span>
+                <span className="text-[var(--border-strong)]" aria-hidden="true">|</span>
                 <span>Photos: C. Steger (CC BY-SA 4.0), J. C. Fjellestad (CC BY 2.0)</span>
               </div>
               <div>Testnet display scale: 1 CKB = ${snapshot?.usdPerCkb ?? 15}</div>

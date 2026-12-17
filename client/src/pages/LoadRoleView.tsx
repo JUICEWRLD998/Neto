@@ -248,7 +248,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
                 {load.settleElapsedMs != null ? `Cleared in ${load.settleElapsedMs}ms` : "Settled"}
               </span>
               <Link to="/receipts" className="underline underline-offset-2">
-                Receipt →
+                View receipt
               </Link>
             </div>
           )}
