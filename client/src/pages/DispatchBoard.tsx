@@ -290,7 +290,39 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
           </div>
         </div>
 
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0">
+          {/* Phone: one stacked row per load. The seven-column table is for wider screens. */}
+          <ul className="divide-y divide-[var(--border-subtle)] sm:hidden">
+            {pageLoads.length === 0 ? (
+              <li className="px-5 py-10 text-center text-[13px] text-[var(--text-secondary)]">
+                No shipments in this view.
+              </li>
+            ) : (
+              pageLoads.map((load: LoadRecord) => (
+                <li key={load.id}>
+                  <Link
+                    to={`/live?load=${load.id}`}
+                    className="flex flex-col gap-2 px-4 py-3.5 transition-colors hover:bg-[var(--bg-elevated)]"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="font-medium text-[var(--text-primary)]">#{load.id}</span>
+                      {loadStatusBadge(load.status)}
+                    </div>
+                    <div className="text-[13px] text-[var(--text-primary)]">
+                      {load.origin} → {load.destination}
+                    </div>
+                    <div className="flex items-center justify-between gap-3 text-[12px] tabular-nums text-[var(--text-muted)]">
+                      <span>{load.equipment}</span>
+                      <span className="font-medium text-[var(--text-secondary)]">
+                        {formatCkb(load.carrierNetCkb)} · {formatUsd(load.carrierNetCkb, usdScale)}
+                      </span>
+                    </div>
+                  </Link>
+                </li>
+              ))
+            )}
+          </ul>
+          <div className="hidden overflow-x-auto sm:block">
           <table className="w-full border-collapse text-left text-[13px] tabular-nums">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
@@ -373,6 +405,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
               )}
             </tbody>
           </table>
+          </div>
           {filteredLoads.length > PAGE_SIZE && (
             <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-5 py-3 text-[13px] text-[var(--text-secondary)]">
               <span className="tabular-nums">
