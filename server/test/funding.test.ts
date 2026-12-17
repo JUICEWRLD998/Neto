@@ -91,14 +91,14 @@ async function makeApp(opts: { deposit?: boolean; db?: NetoDatabase; withDetenti
     return state.loads.find((l) => l.id === id)!;
   };
 
-  /** Seeds a committed deposit and posts it. */
-  const fund = async (loadId: string, token: string, txHash: string, ckb = "109", funderAddress: string | null = FUNDER) => {
-    chain.seedDeposit(txHash, { ckb, funderAddress });
+  /** Seeds a committed deposit and posts it. Without `ckb` it pays the load's exact amount. */
+  const fund = async (loadId: string, token: string, txHash: string, ckb?: string, funderAddress: string | null = FUNDER) => {
+    chain.seedDeposit(txHash, { ckb: ckb ?? (await stateLoad(loadId)).fundingRequiredCkbExact!, funderAddress });
     return call("POST", `/api/loads/${loadId}/funding`, token, { txHash });
   };
 
   /** A funded, locked load ready for the dock. */
-  const lockedWalletLoad = async (txHash: string, ckb = "109") => {
+  const lockedWalletLoad = async (txHash: string, ckb?: string) => {
     const created = await createLoad();
     const dock = ConsigneeVault.generateDockKey();
     assert.equal((await fund(created.load.id, created.tokens.owner, txHash, ckb)).statusCode, 200);
@@ -113,7 +113,7 @@ async function makeApp(opts: { deposit?: boolean; db?: NetoDatabase; withDetenti
     return call("POST", `/api/loads/${id}/reveal-pod`, undefined, { preimage: dock.preimage });
   };
 
-  return { app, coord, chain, call, createLoad, stateLoad, fund, lockedWalletLoad, settle };
+  return { app, coord, chain, call, createLoad, stateLoad, fund, lockedWalletLoad, settle, db: coord["db"] as NetoDatabase };
 }
 
 describe("Funding mode and deposit address", () => {
@@ -123,6 +123,12 @@ describe("Funding mode and deposit address", () => {
     assert.equal(load.fundingMode, "wallet");
     assert.equal(load.fundingRequiredCkb, 109); // 108 rounded up, plus the 1 CKB buffer
     assert.equal(load.funding, null);
+    assert.equal(load.holdExpiresAt, null);
+    // The exact amount is the 109 CKB plus a random 1 to 9,999,999 shannons, written with 8 decimals.
+    const shannons = BigInt(load.fundingRequiredShannons!);
+    assert.ok(shannons >= 109_00000001n && shannons <= 109_09999999n, load.fundingRequiredShannons!);
+    assert.match(load.fundingRequiredCkbExact!, /^109\.\d{8}$/);
+    assert.equal(load.fundingRequiredCkbExact, `109.${String(shannons - 109_00000000n).padStart(8, "0")}`);
     const expected = { address: DEPOSIT_ADDRESS, minCkb: 102, network: "pudge-testnet" };
     assert.deepEqual((await call("GET", "/api/health")).json().deposit, expected);
     assert.deepEqual(((await call("GET", "/api/state")).json() as { deposit: unknown }).deposit, expected);
@@ -132,6 +138,18 @@ describe("Funding mode and deposit address", () => {
     const { createLoad } = await makeApp();
     const { load } = await createLoad({ carrierNetCkb: 101.5, brokerFeeBps: 750 }); // fee 7.6125, total 109.1125
     assert.equal(load.fundingRequiredCkb, 111);
+    assert.match(load.fundingRequiredCkbExact!, /^111\.\d{8}$/);
+  });
+
+  it("gives every wallet load its own amount, and none for a pool load", async () => {
+    const { createLoad, call } = await makeApp();
+    const amounts = new Set<string>();
+    for (let i = 0; i < 12; i++) amounts.add((await createLoad()).load.fundingRequiredShannons!);
+    assert.equal(amounts.size, 12);
+    process.env.NETO_DEMO_TOOLS = "1";
+    const pool = (await call("POST", "/api/loads", undefined, { ...LOAD_BODY, fundingMode: "pool" })).json().load;
+    assert.equal(pool.fundingRequiredShannons, null);
+    assert.equal(pool.fundingRequiredCkbExact, null);
   });
 
   it("needs a carrier address and at least 100 CKB of carrier pay", async () => {
@@ -201,32 +219,67 @@ describe("Verifying a deposit", () => {
   it("accepts a committed deposit, stores the funder and writes the timeline event", async () => {
     const { call, createLoad, fund, stateLoad } = await makeApp();
     const { load, tokens } = await createLoad();
-    const res = await fund(load.id, tokens.owner, hash(1), "109.5");
+    const exact = load.fundingRequiredCkbExact!;
+    const res = await fund(load.id, tokens.owner, hash(1));
     assert.equal(res.statusCode, 200, res.body);
     const funding = res.json().load.funding;
     assert.equal(funding.status, "verified");
     assert.equal(funding.txHash, hash(1));
     assert.equal(funding.funderAddress, FUNDER);
-    assert.equal(funding.amountCkb, 109.5);
+    assert.equal(funding.amountCkb, Number(exact));
     assert.equal(funding.payoutTx, null);
     assert.equal(funding.explorerTxUrl, `https://pudge.explorer.nervos.org/transaction/${hash(1)}`);
 
     const event = (await stateLoad(load.id)).events.find((e) => e.title.startsWith("Deposit received"))!;
     assert.equal(event.actor, "shipper");
-    assert.equal(event.title, `Deposit received: 109.5 CKB from ${FUNDER.slice(0, 14)}...`);
+    assert.equal(event.title, `Deposit received: ${exact.replace(/0+$/, "")} CKB from ${FUNDER.slice(0, 14)}...`);
     assert.equal(((await call("GET", "/api/state")).json() as { loads: LoadRecord[] }).loads[0].funding?.status, "verified");
   });
 
-  it("refuses a deposit that is too small, compared in shannons", async () => {
+  it("accepts only the exact amount, compared in shannons: smaller, larger and round amounts are refused", async () => {
     const { createLoad, fund, stateLoad } = await makeApp();
     const { load, tokens } = await createLoad();
-    for (const ckb of ["108", "108.99999999"]) {
+    const exact = BigInt(load.fundingRequiredShannons!);
+    const text = (n: bigint) => `${n / 100_000_000n}.${String(n % 100_000_000n).padStart(8, "0")}`;
+    for (const ckb of ["108", "109", "109.5", "200", text(exact - 1n), text(exact + 1n), text(exact + 100_000_000n)]) {
       const res = await fund(load.id, tokens.owner, hash(2), ckb);
       assert.equal(res.statusCode, 400, ckb);
-      assert.equal(res.json().code, "DEPOSIT_TOO_SMALL");
+      assert.equal(res.json().code, "DEPOSIT_AMOUNT_MISMATCH", ckb);
+      assert.equal(
+        res.json().error,
+        `Send exactly ${load.fundingRequiredCkbExact} CKB. This amount belongs to this load only.`
+      );
     }
     assert.equal((await stateLoad(load.id)).funding, null);
-    assert.equal((await fund(load.id, tokens.owner, hash(2), "109")).statusCode, 200);
+    assert.equal((await fund(load.id, tokens.owner, hash(2))).statusCode, 200);
+  });
+
+  it("checks single outputs: one matching output among others passes, outputs that only add up do not", async () => {
+    const { call, chain, createLoad } = await makeApp();
+    const a = await createLoad();
+    const b = await createLoad();
+    const exactA = BigInt(a.load.fundingRequiredShannons!);
+    const exactB = BigInt(b.load.fundingRequiredShannons!);
+
+    chain.seedDeposit(hash(60), { depositOutputs: [exactB - 7n, 7n], funderAddress: FUNDER });
+    const split = await call("POST", `/api/loads/${b.load.id}/funding`, b.tokens.owner, { txHash: hash(60) });
+    assert.equal(split.statusCode, 400);
+    assert.equal(split.json().code, "DEPOSIT_AMOUNT_MISMATCH");
+
+    chain.seedDeposit(hash(61), { depositOutputs: [5_000_000_000n, exactA], funderAddress: FUNDER });
+    assert.equal((await call("POST", `/api/loads/${a.load.id}/funding`, a.tokens.owner, { txHash: hash(61) })).statusCode, 200);
+  });
+
+  it("will not let a deposit made for one load fund another, even before it is used", async () => {
+    const { call, chain, createLoad } = await makeApp();
+    const mine = await createLoad();
+    const attacker = await createLoad();
+    // The public deposit of the first load, replayed by someone else's draft.
+    chain.seedDeposit(hash(62), { ckb: mine.load.fundingRequiredCkbExact!, funderAddress: FUNDER });
+    const stolen = await call("POST", `/api/loads/${attacker.load.id}/funding`, attacker.tokens.owner, { txHash: hash(62) });
+    assert.equal(stolen.statusCode, 400);
+    assert.equal(stolen.json().code, "DEPOSIT_AMOUNT_MISMATCH");
+    assert.equal((await call("POST", `/api/loads/${mine.load.id}/funding`, mine.tokens.owner, { txHash: hash(62) })).statusCode, 200);
   });
 
   it("refuses a transaction that pays another address, or that spends the deposit wallet's own cells", async () => {
@@ -247,7 +300,7 @@ describe("Verifying a deposit", () => {
   it("refuses a deposit whose payer cannot be derived", async () => {
     const { createLoad, fund } = await makeApp();
     const { load, tokens } = await createLoad();
-    const res = await fund(load.id, tokens.owner, hash(5), "109", null);
+    const res = await fund(load.id, tokens.owner, hash(5), undefined, null);
     assert.equal(res.statusCode, 400);
     assert.equal(res.json().code, "FUNDER_UNKNOWN");
   });
@@ -261,10 +314,10 @@ describe("Verifying a deposit", () => {
     assert.equal(unseen.statusCode, 202);
     assert.deepEqual(unseen.json(), { status: "pending" });
 
-    chain.seedDeposit(hash(6), { status: "pending", ckb: "109", funderAddress: FUNDER });
+    chain.seedDeposit(hash(6), { status: "pending", ckb: load.fundingRequiredCkbExact!, funderAddress: FUNDER });
     assert.equal((await call("POST", url, tokens.owner, { txHash: hash(6) })).statusCode, 202);
 
-    chain.seedDeposit(hash(6), { status: "committed", ckb: "109", funderAddress: FUNDER });
+    chain.seedDeposit(hash(6), { status: "committed", ckb: load.fundingRequiredCkbExact!, funderAddress: FUNDER });
     const done = await call("POST", url, tokens.owner, { txHash: hash(6) });
     assert.equal(done.statusCode, 200, done.body);
     assert.equal(done.json().load.funding.status, "verified");
@@ -273,8 +326,8 @@ describe("Verifying a deposit", () => {
   it("picks up a deposit that commits during the wait", async () => {
     const { call, chain, createLoad } = await makeApp();
     const { load, tokens } = await createLoad();
-    chain.seedDeposit(hash(7), { status: "pending", ckb: "109", funderAddress: FUNDER });
-    setTimeout(() => chain.seedDeposit(hash(7), { ckb: "109", funderAddress: FUNDER }), 25);
+    chain.seedDeposit(hash(7), { status: "pending", ckb: load.fundingRequiredCkbExact!, funderAddress: FUNDER });
+    setTimeout(() => chain.seedDeposit(hash(7), { ckb: load.fundingRequiredCkbExact!, funderAddress: FUNDER }), 25);
     const res = await call("POST", `/api/loads/${load.id}/funding`, tokens.owner, { txHash: hash(7) });
     assert.equal(res.statusCode, 200, res.body);
   });
@@ -321,6 +374,8 @@ describe("Verifying a deposit", () => {
 
     const second = await makeApp({ db: new NetoDatabase(dbPath) });
     const restored = await second.stateLoad(load.id);
+    assert.equal(restored.fundingRequiredShannons, load.fundingRequiredShannons);
+    assert.equal(restored.fundingRequiredCkbExact, load.fundingRequiredCkbExact);
     assert.equal(restored.funding?.status, "verified");
     assert.equal(restored.funding?.txHash, hash(14));
     assert.equal(restored.fundingMode, "wallet");
@@ -462,7 +517,8 @@ describe("Payout on settle", () => {
 describe("Refund on reject and cancel", () => {
   it("refunds the paying address when the dock rejects, minus the fee reserve", async () => {
     const { coord, chain, call, lockedWalletLoad, stateLoad } = await makeApp();
-    const { load, tokens } = await lockedWalletLoad(hash(40), "109.5");
+    const { load, tokens } = await lockedWalletLoad(hash(40));
+    const refundOf = (l: LoadRecord) => ccc.fixedPointToString(BigInt(l.fundingRequiredShannons!) - 100_000n);
     const res = await call("POST", `/api/loads/${load.id}/reject-load`, tokens.dock, { reason: "Seal broken" });
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(res.json().load.status, "CANCELLED");
@@ -473,15 +529,15 @@ describe("Refund on reject and cancel", () => {
     assert.equal(chain.sent.length, 1);
     assert.deepEqual(
       { from: chain.sent[0].from, to: chain.sent[0].to, amountCkb: chain.sent[0].amountCkb },
-      { from: "shipper", to: FUNDER, amountCkb: "109.499" } // 109.5 minus 0.001
+      { from: "shipper", to: FUNDER, amountCkb: refundOf(load) } // the exact deposit minus 0.001
     );
     assert.equal(rejected.funding?.refundTx, chain.sent[0].txHash);
-    assert.ok(rejected.events.some((e) => e.title === "Refunded 109.499 CKB to the address that paid"));
+    assert.ok(rejected.events.some((e) => e.title === `Refunded ${refundOf(load)} CKB to the address that paid`));
   });
 
   it("keeps detention already streamed to the carrier out of the refund", async () => {
     const { coord, chain, call, lockedWalletLoad, stateLoad } = await makeApp({ withDetention: true });
-    const { load, tokens } = await lockedWalletLoad(hash(41), "110");
+    const { load, tokens } = await lockedWalletLoad(hash(41));
     await call("POST", `/api/loads/${load.id}/arrive-dock`, tokens.dock, {});
     await new Promise((r) => setTimeout(r, 400));
     const detention = (await stateLoad(load.id)).detentionTotalCkb;
@@ -490,7 +546,8 @@ describe("Refund on reject and cancel", () => {
     await call("POST", `/api/loads/${load.id}/reject-load`, tokens.dock, { reason: "Damaged" });
     await coord.whenFundingIdle();
     assert.equal(chain.sent.length, 1);
-    assert.equal(Number(chain.sent[0].amountCkb), Number((110 - detention - 0.001).toFixed(3)));
+    const expected = BigInt(load.fundingRequiredShannons!) - BigInt(Math.round(detention * 1e8)) - 100_000n;
+    assert.equal(ccc.fixedPointFrom(chain.sent[0].amountCkb), expected);
   });
 
   it("retries a failed refund on request", async () => {
@@ -529,7 +586,7 @@ describe("Refund on reject and cancel", () => {
     assert.equal(cancelled.funding?.status, "refunded");
     assert.deepEqual(
       { from: chain.sent[0].from, to: chain.sent[0].to, amountCkb: chain.sent[0].amountCkb },
-      { from: "shipper", to: FUNDER, amountCkb: "108.999" }
+      { from: "shipper", to: FUNDER, amountCkb: ccc.fixedPointToString(BigInt(load.fundingRequiredShannons!) - 100_000n) }
     );
 
     // A cancelled draft is final: it cannot be funded or cancelled again, and its deposit cannot fund another load.

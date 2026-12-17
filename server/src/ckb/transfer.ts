@@ -25,8 +25,8 @@ export const ckbStringToShannons = (ckb: string) => ccc.fixedPointFrom(ckb);
 export interface ObservedDeposit {
   /** "unknown": the node has not seen it (yet). */
   status: "unknown" | "pending" | "committed" | "rejected";
-  /** Total capacity of the outputs locked to the deposit address. Only read once committed. */
-  toDepositShannons: bigint;
+  /** Capacity of each output locked to the deposit address, in shannons. Only read once committed. */
+  depositOutputs: bigint[];
   /** True when an input belonged to the deposit wallet, i.e. this is Neto's own transaction, not a payment into it. */
   spendsFromDeposit: boolean;
   /** Address that owned the first input, the one a refund goes back to. Null when it cannot be derived. */
@@ -112,7 +112,7 @@ export class LiveCkbChain implements CkbChain {
   }
 
   async fetchDeposit(txHash: string): Promise<ObservedDeposit> {
-    const empty = { toDepositShannons: 0n, spendsFromDeposit: false, funderAddress: null };
+    const empty = { depositOutputs: [] as bigint[], spendsFromDeposit: false, funderAddress: null };
     const lock = this.depositLock();
     if (!lock) throw new Error("This server has no deposit wallet");
     const res = await this.getTx(txHash);
@@ -121,10 +121,9 @@ export class LiveCkbChain implements CkbChain {
     if (status === "rejected") return { status: "rejected", ...empty };
     if (status !== "committed") return { status: "pending", ...empty };
 
-    let toDeposit = 0n;
-    for (const out of res.transaction.outputs) {
-      if (sameLock(out.lock, lock)) toDeposit += BigInt(out.capacity);
-    }
+    const depositOutputs = res.transaction.outputs
+      .filter((out) => sameLock(out.lock, lock))
+      .map((out) => BigInt(out.capacity));
 
     // Look at every input's owner. A transaction that spends the deposit wallet's own cells is Neto's
     // (a payout, a refund, a channel change), so its change output must not count as someone's deposit.
@@ -148,7 +147,7 @@ export class LiveCkbChain implements CkbChain {
           this.client
         ).toString()
       : null;
-    return { status: "committed", toDepositShannons: toDeposit, spendsFromDeposit, funderAddress };
+    return { status: "committed", depositOutputs, spendsFromDeposit, funderAddress };
   }
 
   sendCkb(from: WalletRole, toAddress: string, amountCkb: string): Promise<{ txHash: string }> {
@@ -222,7 +221,7 @@ export class SandboxCkbChain implements CkbChain {
   seedDeposit(txHash: string, observed: Partial<ObservedDeposit> & { ckb?: string }) {
     this.seeded.set(txHash, {
       status: observed.status ?? "committed",
-      toDepositShannons: observed.toDepositShannons ?? (observed.ckb ? ccc.fixedPointFrom(observed.ckb) : 0n),
+      depositOutputs: observed.depositOutputs ?? (observed.ckb && ccc.fixedPointFrom(observed.ckb) > 0n ? [ccc.fixedPointFrom(observed.ckb)] : []),
       spendsFromDeposit: observed.spendsFromDeposit ?? false,
       funderAddress: observed.funderAddress ?? null,
     });
@@ -235,7 +234,7 @@ export class SandboxCkbChain implements CkbChain {
 
   async fetchDeposit(txHash: string): Promise<ObservedDeposit> {
     return (
-      this.seeded.get(txHash) ?? { status: "unknown", toDepositShannons: 0n, spendsFromDeposit: false, funderAddress: null }
+      this.seeded.get(txHash) ?? { status: "unknown", depositOutputs: [], spendsFromDeposit: false, funderAddress: null }
     );
   }
 

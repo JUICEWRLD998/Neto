@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { ccc } from "@ckb-ccc/core";
 import cors from "@fastify/cors";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+import { Assistant } from "./assistant.js";
 import { ASSETS, carrierNetProblem, isAsset } from "./assets.js";
 import { verifyPodCellOnChain } from "./ckb/pod-cell.js";
 import { fetchChainTreasury } from "./ckb/treasury.js";
@@ -20,6 +21,8 @@ export interface AppOptions {
   maxLoadsPerHour?: number;
   /** Set when the API runs behind a reverse proxy, so the client IP comes from X-Forwarded-For. */
   trustProxy?: boolean;
+  /** The question-answering assistant. Default: built from the repository docs and the OpenRouter settings in the environment. */
+  assistant?: Assistant;
 }
 
 type IdParams = { Params: { id: string } };
@@ -29,6 +32,7 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
   const app = Fastify({ logger: options.logger ?? false, trustProxy: options.trustProxy ?? false });
   await app.register(cors, { origin: true, allowedHeaders: ["Content-Type", "X-Neto-Token", "X-Neto-Admin"] });
 
+  const assistant = options.assistant ?? new Assistant({ findLoad: (id) => coordinator.findLoad(id) });
   const loadLimiter = new HourlyLimiter(options.maxLoadsPerHour ?? maxLoadsPerHour());
 
   /** Refusal for a missing or wrong token. The token itself is never logged or echoed. */
@@ -110,6 +114,14 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
   });
 
   app.get("/api/state", async () => coordinator.getSnapshot());
+
+  // Read-only helper. It never receives tokens and never acts on a load; see assistant.ts.
+  app.get("/api/assistant/status", async () => assistant.status());
+
+  app.post("/api/assistant", { bodyLimit: 64 * 1024 }, async (request, reply) => {
+    const result = await assistant.ask(request.body, request.ip);
+    return reply.code(result.status).send(result.body);
+  });
 
   app.get("/api/receipts", async () => ({ receipts: coordinator.getSnapshot().receipts }));
 

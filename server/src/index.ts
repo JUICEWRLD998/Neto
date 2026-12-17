@@ -1,7 +1,11 @@
+import { loadDotEnv } from "./env.js";
 import { buildApp } from "./app.js";
 import { createPodCellMinter } from "./ckb/pod-cell.js";
 import { NetoCoordinator } from "./engine.js";
 import { createSettlementGateway } from "./fiber/gateway.js";
+
+// Before anything reads the environment. Variables that are already set are left alone.
+loadDotEnv();
 
 const PORT = Number(process.env.PORT ?? 4000);
 const HOST = process.env.HOST ?? "0.0.0.0";

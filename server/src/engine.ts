@@ -6,8 +6,14 @@ import {
   type PodCellMinter,
 } from "./ckb/pod-cell.js";
 import { ASSETS, isAsset } from "./assets.js";
-import { LiveCkbChain, MIN_WALLET_CARRIER_NET_CKB, SandboxCkbChain, type CkbChain } from "./ckb/transfer.js";
-import { demoToolsEnabled } from "./config.js";
+import {
+  ckbStringToShannons,
+  LiveCkbChain,
+  MIN_WALLET_CARRIER_NET_CKB,
+  SandboxCkbChain,
+  type CkbChain,
+} from "./ckb/transfer.js";
+import { demoToolsEnabled, holdTtlMinutes } from "./config.js";
 import { NetoDatabase } from "./db.js";
 import { ConsigneeVault } from "./domain/consignee-vault.js";
 import { DetentionMeter } from "./domain/detention-meter.js";
@@ -120,6 +126,12 @@ export interface CoordinatorOptions {
   /** CKB access for deposits, payouts and refunds. Default: the live chain in live mode, a sandbox stand-in otherwise. */
   chain?: CkbChain;
   fundingTiming?: Partial<FundingTiming>;
+  /** How long a lock may wait for the dock. Default: NETO_HOLD_TTL_MINUTES, then 23 hours. */
+  holdTtlMs?: number;
+  /** How often the expiry watcher looks for holds past their time. 0 switches it off. Default 30 s. */
+  expiryCheckMs?: number;
+  /** The clock the expiry watcher and the lock time use, so tests can move time. */
+  now?: () => number;
 }
 
 const NOT_RECORDED = "Not recorded";
@@ -141,6 +153,14 @@ export class NetoCoordinator {
   private detentionTickIntervalSec: number;
   private maxDetentionTicks: number;
   private countdownStepMs: number;
+  private holdTtlMs: number;
+  private expiryCheckMs: number;
+  private now: () => number;
+  private expiryTimer: NodeJS.Timeout | null = null;
+  /** Loads whose expiry cancel is running, so one load is never expired twice at once. */
+  private expiring = new Set<string>();
+  /** Loads whose failed expiry cancel is already on the timeline, so a retry every 30 s does not repeat it. */
+  private expiryFailureShown = new Set<string>();
 
   constructor(gateway: SettlementGateway, options: CoordinatorOptions = {}) {
     this.gateway = gateway;
@@ -159,6 +179,9 @@ export class NetoCoordinator {
     this.detentionTickIntervalSec = options.detentionTickIntervalSec ?? 2;
     this.maxDetentionTicks = options.maxDetentionTicks ?? DEFAULT_MAX_DETENTION_TICKS;
     this.countdownStepMs = options.countdownStepMs ?? 1000;
+    this.holdTtlMs = options.holdTtlMs ?? holdTtlMinutes() * 60_000;
+    this.expiryCheckMs = options.expiryCheckMs ?? 30_000;
+    this.now = options.now ?? Date.now;
   }
 
   async init(): Promise<void> {
@@ -167,6 +190,7 @@ export class NetoCoordinator {
       this.db.purgeSimulatedReceipts();
     }
     this.hydrate();
+    this.startExpiryWatcher();
   }
 
   private hydrate() {
@@ -203,6 +227,8 @@ export class NetoCoordinator {
       // Loads saved before wallet funding were paid from the pool.
       load.fundingMode ??= "pool";
       load.fundingRequiredCkb ??= null;
+      load.holdExpiresAt ??= null;
+      this.fillDepositAmount(load);
       this.funding.refresh(load);
       this.loads.set(load.id, load);
     }
@@ -239,6 +265,7 @@ export class NetoCoordinator {
         carrierNetCkb: load.carrierNetCkb,
         brokerFeeBps: load.brokerFeeBps,
         fundingMode: load.fundingMode,
+        fundingRequiredShannons: load.fundingRequiredShannons,
       });
       this.db.clearLoadChildren(load.id);
       this.funding.refresh(fresh); // a deposit stays with its load
@@ -267,6 +294,8 @@ export class NetoCoordinator {
     detentionRateCkbPerTick?: number;
     carrierAddress?: string | null;
     fundingMode?: FundingMode;
+    /** Kept when a load is rebuilt, so its deposit amount never changes after the shipper has seen it. */
+    fundingRequiredShannons?: string | null;
   }): LoadRecord {
     const now = new Date().toISOString();
     const id = input.id ?? this.newLoadId();
@@ -275,6 +304,12 @@ export class NetoCoordinator {
     const freeSec = input.freeTimeSec ?? this.freeTimeSec;
     const detRate = input.detentionRateCkbPerTick ?? 0.5;
     const fundingMode = input.fundingMode ?? "pool";
+    const requiredShannons =
+      fundingMode !== "wallet"
+        ? null
+        : input.fundingRequiredShannons
+          ? BigInt(input.fundingRequiredShannons)
+          : this.newDepositAmount(econ.shipperTotalCkb);
 
     return {
       id,
@@ -294,6 +329,9 @@ export class NetoCoordinator {
       status: "DRAFT",
       fundingMode,
       fundingRequiredCkb: fundingMode === "wallet" ? FundingService.requiredCkb(econ.shipperTotalCkb) : null,
+      fundingRequiredShannons: requiredShannons === null ? null : requiredShannons.toString(),
+      fundingRequiredCkbExact: requiredShannons === null ? null : FundingService.exactCkb(requiredShannons),
+      holdExpiresAt: null,
       funding: null,
       paymentHash: null,
       dockHash: null,
@@ -323,6 +361,35 @@ export class NetoCoordinator {
     };
   }
 
+  /** A fresh exact deposit amount that no other wallet load is waiting for, so two loads never share one. */
+  private newDepositAmount(shipperTotalCkb: number): bigint {
+    const taken = new Set(Array.from(this.loads.values()).map((l) => l.fundingRequiredShannons));
+    for (let i = 0; i < 20; i++) {
+      const amount = FundingService.requiredShannons(shipperTotalCkb);
+      if (!taken.has(amount.toString())) return amount;
+    }
+    return FundingService.requiredShannons(shipperTotalCkb);
+  }
+
+  /**
+   * Wallet loads saved before the exact-amount rule have no amount. A funded one keeps what it was verified for;
+   * an unfunded one gets a fresh unique amount, saved, so what the shipper is shown never changes again.
+   */
+  private fillDepositAmount(load: LoadRecord): void {
+    if (load.fundingMode !== "wallet") {
+      load.fundingRequiredShannons = null;
+      load.fundingRequiredCkbExact = null;
+      return;
+    }
+    if (!load.fundingRequiredShannons) {
+      const row = this.db.getFunding(load.id);
+      const amount = row ? ckbStringToShannons(row.amountCkb) : this.newDepositAmount(load.shipperTotalCkb);
+      load.fundingRequiredShannons = amount.toString();
+      this.db.saveLoad(load);
+    }
+    load.fundingRequiredCkbExact = FundingService.exactCkb(BigInt(load.fundingRequiredShannons));
+  }
+
   /** A load id that is not in use yet (NT- plus four digits). */
   private newLoadId(): string {
     for (let i = 0; i < 50; i++) {
@@ -330,6 +397,11 @@ export class NetoCoordinator {
       if (!this.loads.has(id)) return id;
     }
     return `NT-${Date.now().toString().slice(-8)}`;
+  }
+
+  /** A load by id, or undefined. For read-only callers such as the assistant. */
+  findLoad(loadId: string): LoadRecord | undefined {
+    return this.loads.get(loadId);
   }
 
   /** Raw data the passport is computed from. */
@@ -681,6 +753,7 @@ export class NetoCoordinator {
     load.paymentHash = paymentHash;
     load.invoiceAddress = locked.invoiceAddress;
     load.status = "LOCKED";
+    load.holdExpiresAt = new Date(this.now() + this.holdTtlMs).toISOString();
     load.freeTimeRemainingSec = load.freeTimeTotalSec;
     load.updatedAt = new Date().toISOString();
     this.db.saveLoad(load);
@@ -989,6 +1062,7 @@ export class NetoCoordinator {
     // For own-node settles Neto only observes the result, so it does not claim a settle time.
     load.settleElapsedMs = settledVia === "own-node" ? null : settled.settleElapsedMs;
     load.status = "SETTLED";
+    load.holdExpiresAt = null;
     load.inspection = {
       sealNumber,
       reeferTempF,
@@ -1151,6 +1225,7 @@ export class NetoCoordinator {
     this.channels = cancelled.channels;
     load.cancelElapsedMs = cancelled.cancelElapsedMs;
     load.status = "CANCELLED";
+    load.holdExpiresAt = null;
     load.inspection = {
       sealNumber: "REJECTED",
       reeferTempF: "Out of spec",
@@ -1208,6 +1283,7 @@ export class NetoCoordinator {
       carrierNetCkb: existing.carrierNetCkb,
       brokerFeeBps: existing.brokerFeeBps,
       fundingMode: existing.fundingMode,
+      fundingRequiredShannons: existing.fundingRequiredShannons,
     });
     this.funding.refresh(fresh); // the deposit stays with the load
     this.loads.set(fresh.id, fresh);
@@ -1224,7 +1300,76 @@ export class NetoCoordinator {
     return this.channels;
   }
 
+  // ------------------------------------------------------------ hold expiry
+
+  private startExpiryWatcher() {
+    if (this.expiryTimer || this.expiryCheckMs <= 0) return;
+    this.expiryTimer = setInterval(() => void this.checkExpiredHolds(), this.expiryCheckMs);
+    // A watcher must never keep the process alive on its own.
+    this.expiryTimer.unref();
+  }
+
+  /** One sweep: every in-escrow load past its holdExpiresAt is cancelled and refunded. Public so tests can run it on demand. */
+  async checkExpiredHolds(): Promise<void> {
+    const now = this.now();
+    const due = Array.from(this.loads.values()).filter(
+      (l) => isInFlightStatus(l.status) && l.holdExpiresAt !== null && Date.parse(l.holdExpiresAt) <= now
+    );
+    for (const load of due) await this.expireHold(load);
+  }
+
+  /** Cancels one expired hold through the same steps as a dock rejection. Never throws: one bad load must not stop the sweep. */
+  private async expireHold(load: LoadRecord): Promise<void> {
+    if (this.expiring.has(load.id)) return;
+    this.expiring.add(load.id);
+    try {
+      if (!isInFlightStatus(load.status) || !load.paymentHash) return;
+      this.meter.stop(load.id);
+      const cancelled = await this.gateway.cancelHoldInvoice(load.paymentHash);
+      // The dock may have released or rejected while the cancel was running.
+      if (!isInFlightStatus(load.status)) return;
+
+      this.channels = cancelled.channels;
+      load.cancelElapsedMs = cancelled.cancelElapsedMs;
+      load.status = "CANCELLED";
+      load.holdExpiresAt = null;
+      load.updatedAt = new Date().toISOString();
+      this.db.saveLoad(load);
+      this.expiryFailureShown.delete(load.id);
+      const refunding = load.fundingMode === "wallet" && load.funding !== null;
+      this.pushEvent(
+        load,
+        "system",
+        "cancelled",
+        refunding
+          ? "Hold expired: nobody released the key in time. The payment was cancelled and the deposit is being refunded."
+          : "Hold expired: nobody released the key in time. The payment was cancelled.",
+        `The hold ran past its ${Math.round(this.holdTtlMs / 60_000)} minute limit. The shipper's ${load.shipperTotalCkb} ${load.asset} was unlocked on Fiber.`
+      );
+      this.funding.startRefund(load);
+      this.broadcast();
+      this.webhooks.notifyLoad("load.cancelled", load);
+    } catch (err) {
+      // Stays in escrow and is tried again on the next sweep. The timeline hears about it once.
+      if (!this.expiryFailureShown.has(load.id)) {
+        this.expiryFailureShown.add(load.id);
+        this.pushEvent(
+          load,
+          "system",
+          "info",
+          "Hold expired but could not be cancelled yet",
+          `Neto will try again. Reason: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`
+        );
+        this.broadcast();
+      }
+    } finally {
+      this.expiring.delete(load.id);
+    }
+  }
+
   shutdown() {
+    if (this.expiryTimer) clearInterval(this.expiryTimer);
+    this.expiryTimer = null;
     this.meter.stopAll();
   }
 }

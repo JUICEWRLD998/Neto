@@ -449,10 +449,17 @@ const carrierAddress = await freshCarrier.getRecommendedAddress();
 const carrierLock = (await ccc.Address.fromString(carrierAddress, chain)).script;
 const balanceOf = (lock) => chain.getBalance([lock]);
 
-/** The user wallet pays the deposit address on chain, as a connected wallet would. */
-async function sendDeposit(ckb) {
+/**
+ * The user wallet pays the deposit address on chain, as a connected wallet would.
+ * Sends exactly the load's fundingRequiredShannons as one output: the server refuses any other amount.
+ */
+async function sendDeposit(load) {
+  assert(typeof load.fundingRequiredShannons === "string", `The load has no fundingRequiredShannons: ${JSON.stringify(load)}`);
+  const capacity = BigInt(load.fundingRequiredShannons);
+  const exact = `${capacity / 100_000_000n}.${String(capacity % 100_000_000n).padStart(8, "0")}`;
+  assert(load.fundingRequiredCkbExact === exact, `fundingRequiredCkbExact ${load.fundingRequiredCkbExact} does not match ${exact}`);
   const to = (await ccc.Address.fromString(deposit.address, chain)).script;
-  const tx = ccc.Transaction.from({ outputs: [{ lock: to, capacity: ccc.fixedPointFrom(String(ckb)) }], outputsData: ["0x"] });
+  const tx = ccc.Transaction.from({ outputs: [{ lock: to, capacity }], outputsData: ["0x"] });
   await tx.completeInputsByCapacity(user);
   await tx.completeFeeBy(user, 1500);
   const txHash = await user.sendTransaction(tx);
@@ -497,6 +504,9 @@ assert(draftG.ok && draftG.data.load.fundingMode === "wallet", `Create wallet dr
 const loadG = draftG.data.load;
 const tokensG = draftG.data.tokens;
 assert(loadG.fundingRequiredCkb === 107, `Expected 107 CKB to fund (106 total, rounded up, +1), got ${loadG.fundingRequiredCkb}`);
+// The exact amount is 107 CKB plus a random 1 to 9,999,999 shannons, unique to this load.
+assert(/^107\.\d{8}$/.test(loadG.fundingRequiredCkbExact), `Expected 107.<8 decimals>, got ${loadG.fundingRequiredCkbExact}`);
+assert(BigInt(loadG.fundingRequiredShannons) > 107_00000000n && BigInt(loadG.fundingRequiredShannons) < 107_10000000n, `Unexpected required shannons ${loadG.fundingRequiredShannons}`);
 
 // The gate: no deposit, no lock.
 const dockG = dockKey();
@@ -504,7 +514,7 @@ await req("POST", `/api/loads/${loadG.id}/dock-hash`, { paymentHash: dockG.payme
 const unfunded = await req("POST", `/api/loads/${loadG.id}/dispatch`, {}, tokensG.owner);
 assert(unfunded.status === 409 && unfunded.data.code === "FUNDING_REQUIRED", `Expected 409 FUNDING_REQUIRED, got ${unfunded.status}`);
 
-const depositTxG = await sendDeposit(loadG.fundingRequiredCkb);
+const depositTxG = await sendDeposit(loadG);
 const fundedG = await verifyDeposit(loadG.id, tokensG.owner, depositTxG);
 assert(fundedG.funding.status === "verified" && fundedG.funding.funderAddress === userAddress, `Funder is not the user wallet: ${JSON.stringify(fundedG.funding)}`);
 const reuse = await req("POST", `/api/loads/${loadG.id}/funding`, { txHash: depositTxG }, tokensG.owner);
@@ -545,7 +555,7 @@ const draftR = await req("POST", "/api/loads", {
   carrierAddress,
 });
 assert(draftR.ok, `Create refund draft failed: ${JSON.stringify(draftR.data)}`);
-const depositTxR = await sendDeposit(draftR.data.load.fundingRequiredCkb);
+const depositTxR = await sendDeposit(draftR.data.load);
 await verifyDeposit(draftR.data.load.id, draftR.data.tokens.owner, depositTxR);
 const cancelR = await req("POST", `/api/loads/${draftR.data.load.id}/cancel`, {}, draftR.data.tokens.owner);
 assert(cancelR.ok && cancelR.data.load.status === "CANCELLED", `Cancel failed: ${JSON.stringify(cancelR.data)}`);
@@ -556,13 +566,14 @@ assert(refundDone?.status === "committed", `Refund tx did not commit: ${refundDo
 const userLock = (await user.getRecommendedAddressObj()).script;
 const refundTx = await chain.getTransaction(refundedR.funding.refundTx);
 const refundOut = refundTx.transaction.outputs.find((o) => o.lock.eq(userLock));
-const expectedRefund = ccc.fixedPointFrom(String(draftR.data.load.fundingRequiredCkb)) - 100_000n; // deposit minus the 0.001 CKB fee reserve
+const expectedRefund = BigInt(draftR.data.load.fundingRequiredShannons) - 100_000n; // exact deposit minus the 0.001 CKB fee reserve
 assert(refundOut && refundOut.capacity === expectedRefund, `Refund output is ${refundOut && ccc.fixedPointToString(refundOut.capacity)} CKB, expected ${ccc.fixedPointToString(expectedRefund)}`);
 console.log(`      Cancelled funded draft #${draftR.data.load.id}: refund ${refundedR.funding.refundTx} committed, ${ccc.fixedPointToString(refundOut.capacity)} CKB back to the paying address`);
 
 proof.scenarios.walletFundedPayoutAndRefund = {
   loadId: loadG.id,
   fundingRequiredCkb: loadG.fundingRequiredCkb,
+  fundingRequiredCkbExact: loadG.fundingRequiredCkbExact,
   depositTx: depositTxG,
   lockRefusedWithoutDeposit: unfunded.data.code,
   depositReuseRefusedHttpStatus: reuse.status,

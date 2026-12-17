@@ -159,6 +159,16 @@ export interface LoadRecord {
   fundingMode: FundingMode;
   /** Whole CKB the shipper must deposit (total rounded up plus a 1 CKB buffer). Null for pool loads. */
   fundingRequiredCkb: number | null;
+  /**
+   * The exact deposit for this load in shannons, as a decimal string: (ceil(total) + 1) CKB plus a random
+   * 1 to 9,999,999 shannons chosen once. The server accepts only an output of exactly this size, so a public
+   * deposit transaction cannot be claimed for another load. Null for pool loads.
+   */
+  fundingRequiredShannons: string | null;
+  /** The same amount with exactly 8 decimals ("109.00004819"): what the wallet shows and sends. Null for pool loads. */
+  fundingRequiredCkbExact: string | null;
+  /** ISO time after which a hold nobody released is cancelled and refunded. Set when escrow locks; null otherwise and once the load is final. */
+  holdExpiresAt: string | null;
   /** The verified deposit and what became of it. Null until a deposit is verified. Read from the load_funding table. */
   funding: LoadFunding | null;
   /** Set when escrow is locked. */

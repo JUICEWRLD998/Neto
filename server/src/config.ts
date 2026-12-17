@@ -16,3 +16,12 @@ export function maxLoadsPerHour(): number {
   const n = Number(process.env.NETO_MAX_LOADS_PER_HOUR);
   return Number.isInteger(n) && n > 0 ? n : 20;
 }
+
+/**
+ * How long a locked hold may wait for the dock before it is cancelled and refunded.
+ * 1380 minutes (23 hours) stays under the 24 hour final expiry of the Fiber payment. Minimum 1.
+ */
+export function holdTtlMinutes(): number {
+  const n = Number(process.env.NETO_HOLD_TTL_MINUTES);
+  return Number.isFinite(n) && n >= 1 ? n : 1380;
+}

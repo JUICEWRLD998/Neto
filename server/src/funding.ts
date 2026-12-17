@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { toRaw } from "./assets.js";
 import {
   ckbStringToShannons,
@@ -62,6 +63,20 @@ export class FundingService {
   /** Whole CKB the shipper must send: the total rounded up, plus 1 CKB of network buffer. */
   static requiredCkb(shipperTotalCkb: number): number {
     return Math.ceil(shipperTotalCkb) + 1;
+  }
+
+  /**
+   * The exact deposit for one wallet load, in shannons: the whole-CKB amount plus a random 1 to 9,999,999 shannons.
+   * The random part makes the amount specific to this load, so a deposit seen on chain cannot be claimed for another one.
+   */
+  static requiredShannons(shipperTotalCkb: number, unique = randomInt(1, 10_000_000)): bigint {
+    return BigInt(FundingService.requiredCkb(shipperTotalCkb)) * SHANNONS_PER_CKB + BigInt(unique);
+  }
+
+  /** Shannons as a decimal string with exactly 8 decimals ("109.00004819"). ccc's own formatter drops trailing zeros. */
+  static exactCkb(shannons: bigint): string {
+    const frac = (shannons % SHANNONS_PER_CKB).toString().padStart(8, "0");
+    return `${shannons / SHANNONS_PER_CKB}.${frac}`;
   }
 
   /** Copies the deposit row onto the load so snapshots and webhooks carry it. */
@@ -139,19 +154,24 @@ export class FundingService {
       throw new CoordinatorError(409, "DEPOSIT_ALREADY_USED", "This deposit already funds a load");
     }
 
-    if (observed.spendsFromDeposit || observed.toDepositShannons === 0n) {
+    if (observed.spendsFromDeposit || observed.depositOutputs.length === 0) {
       throw new CoordinatorError(
         400,
         "DEPOSIT_NOT_FOUND",
         `This transaction does not send CKB to the deposit address ${deposit.address}`
       );
     }
-    const required = BigInt(load.fundingRequiredCkb ?? 0) * SHANNONS_PER_CKB;
-    if (observed.toDepositShannons < required) {
+    // One output must be exactly this load's amount. No "at least" rule: a larger or smaller payment is
+    // refused, so the same public transaction can never satisfy two loads.
+    if (load.fundingRequiredShannons === null) {
+      throw new CoordinatorError(409, "NOT_FUNDABLE", "This load has no deposit amount to check against");
+    }
+    const required = BigInt(load.fundingRequiredShannons);
+    if (!observed.depositOutputs.some((capacity) => capacity === required)) {
       throw new CoordinatorError(
         400,
-        "DEPOSIT_TOO_SMALL",
-        `The deposit is ${ckbText(observed.toDepositShannons)} CKB but this load needs ${load.fundingRequiredCkb} CKB`
+        "DEPOSIT_AMOUNT_MISMATCH",
+        `Send exactly ${FundingService.exactCkb(required)} CKB. This amount belongs to this load only.`
       );
     }
     if (!observed.funderAddress) {
@@ -166,14 +186,14 @@ export class FundingService {
       loadId: load.id,
       txHash,
       funderAddress: observed.funderAddress,
-      amountCkb: ckbText(observed.toDepositShannons),
+      amountCkb: ckbText(required),
     });
     this.refresh(load);
     this.host.event(
       load,
       "shipper",
       "info",
-      `Deposit received: ${ckbText(observed.toDepositShannons)} CKB from ${observed.funderAddress.slice(0, 14)}...`,
+      `Deposit received: ${ckbText(required)} CKB from ${observed.funderAddress.slice(0, 14)}...`,
       `Verified on chain: ${explorerTxUrl(txHash)}. Neto's nodes hold this deposit until the dock releases it or the load is rejected.`,
       { txHash, explorerUrl: explorerTxUrl(txHash) }
     );
