@@ -1,36 +1,36 @@
 {
-  "verifiedAt": "2026-12-17T09:12:32.050Z",
+  "verifiedAt": "2026-12-17T09:28:07.064Z",
   "apiBase": "http://127.0.0.1:4000",
   "scenarios": {
     "happyPathAndRogueBroker": {
-      "loadId": "NT-4547",
+      "loadId": "NT-4632",
       "brokerFeeBps": 600,
       "rogueBrokerRejected": true,
       "rogueBrokerRpcError": "Fiber RPC [settle_invoice] (-32000): Invoice not found | Fiber RPC [settle_invoice] (-32000): Hash mismatch",
       "detentionTicks": 3,
       "detentionTotalCkb": 1.5,
-      "settleElapsedMs": 113,
-      "ckbReceiptTxHash": "0xbe1c3ef95a054dabe5286ccde1c062b3d86257070e1128e2ece971a30f29adc6",
-      "ckbTxStatus": "committed",
+      "settleElapsedMs": 122,
+      "ckbReceiptTxHash": "0x809e9bf9148e97b5e963d2fac2480b1d87cca5d74ce281c8a2c34d4340dfa7fd",
+      "ckbTxStatus": "pending",
       "sha256Valid": true,
       "sealNumber": "SL-DAL-505",
       "dockKeyMadeByClient": true,
       "serverSawOnlyHashBeforeRelease": true
     },
     "doubleBrokerCaughtAtDock": {
-      "loadId": "NT-4547",
+      "loadId": "NT-4632",
       "payeeDot": "DOT-3910421",
       "wrongCarrierAtDoor": "DOT-7777777",
       "releaseRefusedHttpStatus": 400,
       "releaseRefusedError": "The last carrier check failed (DOT-7777777 at the door, payee DOT-3910421). Verify the right carrier before releasing the key.",
       "forgedKeyHttpStatus": 400,
-      "forgedKeyError": "Release key does not match load NT-4547: SHA256(key) is not the payment hash the dock published",
+      "forgedKeyError": "Release key does not match load NT-4632: SHA256(key) is not the payment hash the dock published",
       "rightCarrierVerified": true
     },
     "rejectedCargoCancelInvoice": {
-      "loadId": "NT-4166",
+      "loadId": "NT-4975",
       "status": "CANCELLED",
-      "cancelElapsedMs": 121,
+      "cancelElapsedMs": 113,
       "shipperTotalUnlockedCkb": 27
     },
     "insufficientLiquidityGraceful": {
@@ -38,15 +38,15 @@
       "code": "INSUFFICIENT_LIQUIDITY",
       "channelLabel": "Shipper -> Broker",
       "requiredCkb": 318.6,
-      "availableCkb": 160.66,
-      "shortfallCkb": 157.94
+      "availableCkb": 110.6,
+      "shortfallCkb": 208
     },
     "treasuryAndRebalance": {
-      "tipBlockNumber": 23415300,
+      "tipBlockNumber": 23415422,
       "wallets": [
         {
           "role": "shipper",
-          "onChainCkb": 8654,
+          "onChainCkb": 5654,
           "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvyrcmcyt44p05rkuz5t7gmng3dmwj2gmgvj3trd"
         },
         {
@@ -56,34 +56,34 @@
         },
         {
           "role": "carrier",
-          "onChainCkb": 659,
+          "onChainCkb": 3015,
           "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq2yzvty2x0v4924rpvae4h3te69ysmt92g4e53vx"
         }
       ],
       "channels": [
         {
           "label": "Shipper -> Broker (Freight Hop 1)",
-          "localCkb": 290.26,
-          "remoteCkb": 109.74
+          "localCkb": 240.2,
+          "remoteCkb": 159.8
         },
         {
           "label": "Broker -> Carrier (Freight Hop 2)",
-          "localCkb": 282,
-          "remoteCkb": 118
+          "localCkb": 235,
+          "remoteCkb": 165
         },
         {
           "label": "Shipper -> Carrier (0% Detention Stream)",
-          "localCkb": 76,
-          "remoteCkb": 24
+          "localCkb": 74.5,
+          "remoteCkb": 25.5
         }
       ]
     },
     "carrierOwnNodeSettle": {
-      "loadId": "NT-4451",
+      "loadId": "NT-4190",
       "carrierNodeInvoiceStatus": "Paid",
-      "carrierNodeSettleMs": 114,
+      "carrierNodeSettleMs": 111,
       "settledVia": "own-node",
-      "ckbReceiptTxHash": "0x8fafdf274a23cfef962067a80d38ce5d3ecbfc4ffab0bf0b4aad0c22cdcc6934"
+      "ckbReceiptTxHash": "0x1383e56b2fdfbfb3aafce0133db2bc0e0990d52ad97d8ed7f99894536a24eb8f"
     }
   }
 }
