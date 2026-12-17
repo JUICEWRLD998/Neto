@@ -14,18 +14,54 @@ import {
   computeFreightEconomics,
   isInFlightStatus,
 } from "./domain/load-machine.js";
+import { lookupCarrier } from "./fmcsa.js";
 import type { SettlementGateway } from "./fiber/gateway.js";
 import type {
   ChannelSnapshot,
   DetentionTick,
+  FmcsaRecord,
   LoadRecord,
   PodReceipt,
   SystemSnapshot,
   TimelineEvent,
 } from "./types.js";
+import { WebhookService } from "./webhooks.js";
 
 const USD_PER_CKB = 15;
 const DEFAULT_MAX_DETENTION_TICKS = 12;
+
+/**
+ * Demo clock scale (see getSnapshot().demoClockLabel): 5s of demo free time = 2h real,
+ * so 1 real hour of free time = 2.5s. One detention tick = 1 real minute of detention,
+ * so $X per hour = X/60 USD per tick = X/60/USD_PER_CKB CKB per tick.
+ */
+const FREE_SEC_PER_REAL_HOUR = 2.5;
+
+export function detentionDemoMapping(
+  freeHours?: number,
+  usdPerHour?: number
+): { freeTimeSec?: number; detentionRateCkbPerTick?: number } {
+  const out: { freeTimeSec?: number; detentionRateCkbPerTick?: number } = {};
+  if (freeHours !== undefined) {
+    if (!Number.isFinite(freeHours) || freeHours < 0 || freeHours > 24) {
+      throw new Error("detentionFreeHours must be between 0 and 24");
+    }
+    out.freeTimeSec = Number((freeHours * FREE_SEC_PER_REAL_HOUR).toFixed(2));
+  }
+  if (usdPerHour !== undefined) {
+    if (!Number.isFinite(usdPerHour) || usdPerHour <= 0 || usdPerHour > 1000) {
+      throw new Error("detentionRateUsdPerHour must be between 0 and 1000");
+    }
+    out.detentionRateCkbPerTick = Number(Math.max(0.01, usdPerHour / 60 / USD_PER_CKB).toFixed(4));
+  }
+  return out;
+}
+
+function blocksRelease(f: FmcsaRecord | null | undefined): boolean {
+  return (
+    !!f && (f.authority === "INACTIVE" || (f.authority === "NOT_FOUND" && f.source === "FMCSA_QCMOBILE"))
+  );
+}
 
 interface P0EvidenceCell {
   ckbPodReceiptCell?: {
@@ -84,6 +120,7 @@ export class NetoCoordinator {
   private listeners = new Set<(snapshot: SystemSnapshot) => void>();
   private activeLoadId = "NT-4091";
   private p0Evidence: P0EvidenceCell | null;
+  readonly webhooks: WebhookService;
 
   private freeTimeSec: number;
   private detentionTickIntervalSec: number;
@@ -94,6 +131,7 @@ export class NetoCoordinator {
     this.gateway = gateway;
     this.db = options.db ?? new NetoDatabase();
     this.minter = options.podCellMinter ?? new SimulatedCkbPodCellMinter();
+    this.webhooks = new WebhookService(this.db);
     this.p0Evidence = loadP0Evidence();
     this.freeTimeSec = options.freeTimeSec ?? 5;
     this.detentionTickIntervalSec = options.detentionTickIntervalSec ?? 2;
@@ -197,6 +235,7 @@ export class NetoCoordinator {
     brokerFeeBps: number;
     freeTimeSec?: number;
     detentionRateCkbPerTick?: number;
+    carrierAddress?: string | null;
   }): LoadRecord {
     const now = new Date().toISOString();
     const id = input.id ?? `NT-${Math.floor(4100 + Math.random() * 899)}`;
@@ -237,12 +276,18 @@ export class NetoCoordinator {
       lastAttackError: null,
       inspection: null,
       carrierCheck: null,
+      carrierAddress: input.carrierAddress ?? null,
       settledVia: null,
       createdAt: now,
       updatedAt: now,
       ticks: [],
       events: [],
     };
+  }
+
+  /** Raw data the passport is computed from. */
+  getPassportSource(): { loads: LoadRecord[]; receipts: PodReceipt[] } {
+    return { loads: Array.from(this.loads.values()), receipts: this.db.listReceipts() };
   }
 
   subscribe(listener: (snapshot: SystemSnapshot) => void): () => void {
@@ -320,8 +365,14 @@ export class NetoCoordinator {
     brokerFeeBps: number;
     freeTimeSec?: number;
     detentionRateCkbPerTick?: number;
+    /** Real-world hours of free time; mapped to demo seconds (see detentionDemoMapping). */
+    detentionFreeHours?: number;
+    /** Real-world detention rate in USD per hour; mapped to CKB per demo tick. */
+    detentionRateUsdPerHour?: number;
+    carrierAddress?: string | null;
   }): LoadRecord {
-    const load = this.buildLoadRecord(input);
+    const mapped = detentionDemoMapping(input.detentionFreeHours, input.detentionRateUsdPerHour);
+    const load = this.buildLoadRecord({ ...input, ...mapped });
     this.loads.set(load.id, load);
     this.activeLoadId = load.id;
     this.db.saveLoad(load);
@@ -585,7 +636,7 @@ export class NetoCoordinator {
    * freight to a different hauler, so the truck at the door does not match the payee.
    * On a mismatch the dock keeps its release key and the payment stays locked.
    */
-  checkCarrierAtDock(loadId: string, presentedDotInput: unknown): LoadRecord {
+  async checkCarrierAtDock(loadId: string, presentedDotInput: unknown): Promise<LoadRecord> {
     const load = this.getLoadOrThrow(loadId);
     if (!isInFlightStatus(load.status)) {
       throw new Error(`Load ${loadId} is not in escrow (status=${load.status})`);
@@ -596,11 +647,18 @@ export class NetoCoordinator {
       throw new Error("Enter the USDOT number shown on the truck or the driver's paperwork");
     }
     const match = expectedDot !== null && presentedDot === expectedDot;
+    let fmcsa: FmcsaRecord | null = null;
+    try {
+      fmcsa = await lookupCarrier(presentedDot);
+    } catch {
+      fmcsa = null;
+    }
     load.carrierCheck = {
       expectedDot: expectedDot ?? "unknown",
       presentedDot,
       match,
       checkedAt: new Date().toISOString(),
+      fmcsa,
     };
     if (!match) load.brokerAttackAttempts += 1;
     this.pushEvent(
@@ -611,7 +669,9 @@ export class NetoCoordinator {
         ? `Carrier verified at the door (${presentedDot})`
         : `Carrier mismatch at the door: ${presentedDot}, payee is ${expectedDot ?? "unknown"}`,
       match
-        ? "The truck at the door is the carrier this load pays. The dock can release its key."
+        ? blocksRelease(fmcsa)
+          ? `The truck matches the payee, but FMCSA shows its operating authority as ${fmcsa!.authority}. The dock must not release the key.`
+          : "The truck at the door is the carrier this load pays. The dock can release its key."
         : "Possible double-brokered load. The dock keeps its release key, so nobody can claim the payment. The shipper can cancel and pay the real hauler."
     );
     this.broadcast();
@@ -629,6 +689,12 @@ export class NetoCoordinator {
     if (!load.carrierCheck.match) {
       throw new Error(
         `The last carrier check failed (${load.carrierCheck.presentedDot} at the door, payee ${load.carrierCheck.expectedDot}). Verify the right carrier before releasing the key.`
+      );
+    }
+    const f = load.carrierCheck.fmcsa;
+    if (blocksRelease(f)) {
+      throw new Error(
+        `FMCSA shows carrier ${f!.dot} as ${f!.authority === "INACTIVE" ? "INACTIVE (no operating authority)" : "NOT FOUND"}. The key cannot be released to a carrier without active authority.`
       );
     }
     return preimageR;
@@ -715,7 +781,7 @@ export class NetoCoordinator {
 
     let minted;
     try {
-      minted = await this.minter.mintPodReceiptCell(mintInput);
+      minted = await this.minter.mintPodReceiptCell(mintInput, { carrierAddress: load.carrierAddress });
     } catch (mintErr) {
       const fallback = new SimulatedCkbPodCellMinter();
       minted = await fallback.mintPodReceiptCell(mintInput);
@@ -781,6 +847,7 @@ export class NetoCoordinator {
     );
 
     this.broadcast();
+    this.webhooks.notifyLoad("load.settled", load);
 
     // Background watcher updates receipt & SSE stream once Pudge block commits
     if (minted.source === "REAL_PUDGE_LIVE") {
@@ -846,6 +913,7 @@ export class NetoCoordinator {
     );
 
     this.broadcast();
+    this.webhooks.notifyLoad("load.cancelled", load);
     return load;
   }
 

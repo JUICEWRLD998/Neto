@@ -1,9 +1,13 @@
+import { ccc } from "@ckb-ccc/core";
 import cors from "@fastify/cors";
 import Fastify from "fastify";
 import { createPodCellMinter, verifyPodCellOnChain } from "./ckb/pod-cell.js";
 import { fetchChainTreasury } from "./ckb/treasury.js";
 import { NetoCoordinator } from "./engine.js";
 import { createSettlementGateway, InsufficientLiquidityError } from "./fiber/gateway.js";
+import { lookupCarrier } from "./fmcsa.js";
+import { buildPassport } from "./passport.js";
+import { normalizeDot } from "./engine.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -69,6 +73,54 @@ app.get<{ Params: { txHash: string } }>("/api/receipts/verify/:txHash", async (r
   }
 });
 
+app.get<{ Params: { dot: string } }>("/api/fmcsa/:dot", async (request, reply) => {
+  const dot = normalizeDot(request.params.dot);
+  if (!dot) return reply.code(400).send({ error: "Malformed USDOT number (expected 5 to 8 digits)" });
+  try {
+    return await lookupCarrier(dot);
+  } catch (err) {
+    return reply.code(502).send({ error: (err as Error).message });
+  }
+});
+
+app.get<{ Params: { dot: string } }>("/api/passport/:dot", async (request, reply) => {
+  const dot = normalizeDot(request.params.dot);
+  if (!dot) return reply.code(400).send({ error: "Malformed USDOT number (expected 5 to 8 digits)" });
+  let fmcsa = null;
+  try {
+    fmcsa = await lookupCarrier(dot);
+  } catch {
+    fmcsa = null;
+  }
+  const { loads, receipts } = coordinator.getPassportSource();
+  return buildPassport(dot, loads, receipts, fmcsa);
+});
+
+app.post<{ Body: { url?: string } }>("/api/webhooks", async (request, reply) => {
+  try {
+    return await coordinator.webhooks.create(request.body?.url);
+  } catch (err) {
+    return reply.code(400).send({ error: (err as Error).message });
+  }
+});
+
+app.get("/api/webhooks", async () => ({ webhooks: coordinator.webhooks.list() }));
+
+app.delete<{ Params: { id: string } }>("/api/webhooks/:id", async (request, reply) => {
+  if (!coordinator.webhooks.remove(request.params.id)) {
+    return reply.code(404).send({ error: "Webhook not found" });
+  }
+  return { ok: true };
+});
+
+app.post<{ Params: { id: string } }>("/api/webhooks/:id/test", async (request, reply) => {
+  try {
+    return await coordinator.webhooks.ping(request.params.id);
+  } catch (err) {
+    return reply.code(404).send({ error: (err as Error).message });
+  }
+});
+
 app.get("/api/stream", async (request, reply) => {
   reply.raw.writeHead(200, {
     "Content-Type": "text/event-stream",
@@ -119,6 +171,11 @@ app.post<{
     brokerFeeBps?: number;
     freeTimeSec?: number;
     detentionRateCkbPerTick?: number;
+    carrierAddress?: string;
+    /** Real-world hours of free time (mapped to the demo clock). */
+    detentionFreeHours?: number;
+    /** Real-world detention rate in USD per hour (mapped to CKB per demo tick). */
+    detentionRateUsdPerHour?: number;
     dispatchImmediately?: boolean;
     /** Required with dispatchImmediately: H = SHA256(R) from the dock's device. */
     paymentHash?: string;
@@ -140,7 +197,23 @@ app.post<{
     if (!Number.isFinite(brokerFeeBps) || brokerFeeBps < 100 || brokerFeeBps > 2000) {
       return reply.code(400).send({ error: "brokerFeeBps must be between 100 (1%) and 2000 (20%)" });
     }
+    let carrierAddress: string | undefined;
+    if (body.carrierAddress !== undefined && body.carrierAddress !== null && body.carrierAddress !== "") {
+      try {
+        if (typeof body.carrierAddress !== "string") throw new Error("not a string");
+        const addr = body.carrierAddress.trim();
+        await ccc.Address.fromString(addr, new ccc.ClientPublicTestnet());
+        carrierAddress = addr;
+      } catch {
+        return reply.code(400).send({ error: "carrierAddress must be a valid CKB testnet address (ckt1...)" });
+      }
+    }
     let load = coordinator.createLoad({
+      carrierAddress,
+      detentionFreeHours:
+        body.detentionFreeHours !== undefined ? Number(body.detentionFreeHours) : undefined,
+      detentionRateUsdPerHour:
+        body.detentionRateUsdPerHour !== undefined ? Number(body.detentionRateUsdPerHour) : undefined,
       reference: body.reference,
       origin: body.origin?.trim() || "Chicago, IL",
       destination: body.destination?.trim() || "Atlanta, GA",
@@ -223,7 +296,7 @@ type ReleaseBody = {
 
 app.post<{ Params: { id: string }; Body: { dot?: string } }>("/api/loads/:id/carrier-check", async (request, reply) => {
   try {
-    const load = coordinator.checkCarrierAtDock(request.params.id, request.body?.dot);
+    const load = await coordinator.checkCarrierAtDock(request.params.id, request.body?.dot);
     return { load, state: coordinator.getSnapshot() };
   } catch (err) {
     return reply.code(400).send({ error: (err as Error).message });

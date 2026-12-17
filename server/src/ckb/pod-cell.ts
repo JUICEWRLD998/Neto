@@ -59,7 +59,8 @@ export interface VerifiedOnChainPodCell {
 export interface PodCellMinter {
   readonly isLive: boolean;
   mintPodReceiptCell(
-    payload: Omit<PodCellPayload, "proto" | "podHash">
+    payload: Omit<PodCellPayload, "proto" | "podHash">,
+    opts?: { carrierAddress?: string | null }
   ): Promise<MintPodCellResult>;
   waitForCommit(txHash: string, timeoutMs?: number): Promise<{ blockHash: string; txStatus: "committed" } | null>;
 }
@@ -200,7 +201,8 @@ export class LiveCkbPodCellMinter implements PodCellMinter {
   }
 
   async mintPodReceiptCell(
-    input: Omit<PodCellPayload, "proto" | "podHash">
+    input: Omit<PodCellPayload, "proto" | "podHash">,
+    opts?: { carrierAddress?: string | null }
   ): Promise<MintPodCellResult> {
     const payload: PodCellPayload = {
       proto: "neto-fmcsa-371.3-v1",
@@ -210,7 +212,11 @@ export class LiveCkbPodCellMinter implements PodCellMinter {
 
     const client = new ccc.ClientPublicTestnet();
     const signer = new ccc.SignerCkbPrivateKey(client, this.privKey);
-    const { script: carrierLock } = await signer.getRecommendedAddressObj();
+    // Receipt output goes to the carrier's own wallet when given; inputs and fee still come from
+    // the minter key. The lock is readable on-chain from output 0, so it is not duplicated in the payload.
+    const carrierLock = opts?.carrierAddress
+      ? (await ccc.Address.fromString(opts.carrierAddress, client)).script
+      : (await signer.getRecommendedAddressObj()).script;
 
     const dataBytes = ccc.bytesFrom(JSON.stringify(payload), "utf8");
     const tx = ccc.Transaction.from({

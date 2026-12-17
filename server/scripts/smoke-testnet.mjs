@@ -77,7 +77,7 @@ async function main() {
 
   // 5. Reveal POD secret R -> atomic 3-party settlement
   console.log("\n[5/6] Receiving Dock reveals R -> Atomic 3-hop settle_invoice(H, R)...");
-  coordinator.checkCarrierAtDock("NT-4091", "DOT-3910421");
+  await coordinator.checkCarrierAtDock("NT-4091", "DOT-3910421");
   const settled = await coordinator.revealPodAndSettle("NT-4091", dockKey.preimage);
   const snapAfter = coordinator.getSnapshot();
   assert.equal(settled.status, "SETTLED");

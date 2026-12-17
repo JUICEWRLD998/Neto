@@ -168,7 +168,7 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
       () => coord.revealPodAndSettle("NT-4091", dock.preimage),
       /Check the carrier at the door/
     );
-    assert.equal(coord.checkCarrierAtDock("NT-4091", "DOT-3910421").carrierCheck?.match, true);
+    assert.equal((await coord.checkCarrierAtDock("NT-4091", "DOT-3910421")).carrierCheck?.match, true);
 
     // 6. Dock releases the real R -> atomic settlement halts detention
     const settled = await coord.revealPodAndSettle("NT-4091", dock.preimage);
@@ -243,12 +243,12 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     const dock = ConsigneeVault.generateDockKey();
     await coord.dispatchAndLock("NT-4091", dock.paymentHash);
 
-    const mismatch = coord.checkCarrierAtDock("NT-4091", "DOT-7777777");
+    const mismatch = await coord.checkCarrierAtDock("NT-4091", "DOT-7777777");
     assert.equal(mismatch.carrierCheck?.match, false);
     await assert.rejects(() => coord.revealPodAndSettle("NT-4091", dock.preimage), /carrier check failed/);
     assert.equal(coord.getSnapshot().loads.find((l) => l.id === "NT-4091")!.status, "LOCKED");
 
-    const ok = coord.checkCarrierAtDock("NT-4091", "3910421");
+    const ok = await coord.checkCarrierAtDock("NT-4091", "3910421");
     assert.equal(ok.carrierCheck?.match, true);
     const settled = await coord.revealPodAndSettle("NT-4091", dock.preimage);
     assert.equal(settled.status, "SETTLED");
