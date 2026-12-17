@@ -37,3 +37,8 @@ Thumbs.db
 planv2.md
 design/refs/
 .hallmark/
+
+# Server secrets (OpenRouter key). Never commit.
+server/.env
+server/.env.*
+!server/.env.example
