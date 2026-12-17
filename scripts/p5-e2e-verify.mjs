@@ -7,6 +7,9 @@
  *  3. Failure Mode 3 (Insufficient Channel Liquidity -> HTTP 409 with exact shortfall CKB & zero state corruption)
  *  4. Live Treasury & Off-Chain Channel Rebalance
  *
+ * Needs the API started with NETO_DEMO_TOOLS=1: attack-broker and rebalance are test tools that are off by default.
+ * Creates 5 loads in total (the API allows 20 per IP per hour; override with NETO_MAX_LOADS_PER_HOUR).
+ *
  * Writes verified evidence to evidence/p5-e2e-proof.json.
  */
 import crypto from "node:crypto";
@@ -23,10 +26,11 @@ function dockKey() {
   return { preimage, paymentHash };
 }
 
-async function req(method, route, body) {
+/** `token` is sent as X-Neto-Token: the owner token to dispatch, the dock token for the dock's actions. */
+async function req(method, route, body, token) {
   const res = await fetch(`${API}${route}`, {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(token ? { "X-Neto-Token": token } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   const json = await res.json();
@@ -47,6 +51,8 @@ const proof = {
 const health = await req("GET", "/api/health");
 assert(health.ok && health.data.engineMode === "LIVE_FIBER_TESTNET", `Expected LIVE_FIBER_TESTNET, got ${JSON.stringify(health.data)}`);
 console.log("[0/4] Health OK:", health.data.engineMode, `(${health.data.nodes.length} live fnn v0.10.1 nodes)`);
+console.log("NOTE: this suite uses test tools (attack-broker, rebalance). The API must run with NETO_DEMO_TOOLS=1.");
+assert(health.data.demoTools === true, "The API has test tools disabled. Restart it with NETO_DEMO_TOOLS=1 and run the suite again.");
 
 // Cleanly settle/rebalance any leftover active holds before running clean suite
 await req("POST", "/api/channels/rebalance", {});
@@ -64,7 +70,8 @@ const PARTIES = {
 };
 
 // 1. Scenario A: Full Happy Path + Rogue Broker Rejection + Live Detention + Atomic POD + CKB Cell
-const createdA = await req("POST", "/api/loads", {
+// Scenario A uses the dock-first flow: draft, the dock registers H, the owner locks escrow.
+const draftA = await req("POST", "/api/loads", {
   ...PARTIES,
   origin: "Dallas, TX",
   destination: "Memphis, TN",
@@ -73,13 +80,27 @@ const createdA = await req("POST", "/api/loads", {
   brokerFeeBps: 600, // 6.0% dynamic hop fee!
   freeTimeSec: 3,
   detentionRateCkbPerTick: 0.5,
-  dispatchImmediately: true,
-  paymentHash: keyA.paymentHash,
 });
-assert(createdA.ok, `Create+Dispatch failed: ${JSON.stringify(createdA.data)}`);
-const loadAId = createdA.data.load.id;
+assert(draftA.ok && draftA.data.load.status === "DRAFT", `Create draft failed: ${JSON.stringify(draftA.data)}`);
+const loadAId = draftA.data.load.id;
+const tokensA = draftA.data.tokens;
+assert(tokensA?.owner && tokensA?.dock, "Create response carries no tokens");
+
+// Access control: no token, or the wrong role's token, changes nothing
+const noToken = await req("POST", `/api/loads/${loadAId}/dispatch`, {});
+assert(noToken.status === 401 && noToken.data.code === "TOKEN_REQUIRED", `Expected 401 TOKEN_REQUIRED, got ${noToken.status}`);
+const wrongRole = await req("POST", `/api/loads/${loadAId}/dispatch`, {}, tokensA.dock);
+assert(wrongRole.status === 403 && wrongRole.data.code === "TOKEN_INVALID", `Expected 403 TOKEN_INVALID, got ${wrongRole.status}`);
+const tooEarly = await req("POST", `/api/loads/${loadAId}/dispatch`, {}, tokensA.owner);
+assert(tooEarly.status === 409 && tooEarly.data.code === "DOCK_HASH_MISSING", `Expected 409 DOCK_HASH_MISSING, got ${tooEarly.status}`);
+
+const registeredA = await req("POST", `/api/loads/${loadAId}/dock-hash`, { paymentHash: keyA.paymentHash }, tokensA.dock);
+assert(registeredA.ok && registeredA.data.load.dockHashSource === "dock-device", `Dock hash failed: ${JSON.stringify(registeredA.data)}`);
+const createdA = await req("POST", `/api/loads/${loadAId}/dispatch`, {}, tokensA.owner);
+assert(createdA.ok, `Dispatch failed: ${JSON.stringify(createdA.data)}`);
 assert(createdA.data.load.status === "LOCKED", "Expected LOCKED");
-console.log(`[1/4] Scenario A locked #${loadAId}: ${createdA.data.load.shipperTotalCkb} CKB (6.0% broker fee)`);
+assert(createdA.data.load.paymentHash === keyA.paymentHash, "Escrow is not locked to the dock's hash");
+console.log(`[1/4] Scenario A locked #${loadAId} to the dock's own hash: ${createdA.data.load.shipperTotalCkb} CKB (6.0% broker fee)`);
 
 // Failure Mode 1: Rogue Broker Attack
 const attack = await req("POST", `/api/loads/${loadAId}/attack-broker`, {});
@@ -87,7 +108,7 @@ assert(attack.ok && attack.data.rejected === true, "Expected rogue broker claim 
 console.log("      Failure Mode 1 (Rogue Broker): REJECTED by fnn ->", attack.data.error);
 
 // Dock check-in + live detention ticks
-const arrive = await req("POST", `/api/loads/${loadAId}/arrive-dock`, {});
+const arrive = await req("POST", `/api/loads/${loadAId}/arrive-dock`, {}, tokensA.dock);
 assert(arrive.ok && arrive.data.load.status === "AT_DOCK", "Expected AT_DOCK");
 console.log("      Checked in at dock; waiting 7.5s for free window + live keysend detention ticks...");
 await sleep(7500);
@@ -102,11 +123,11 @@ const forgedRelease = await req("POST", `/api/loads/${loadAId}/reveal-pod`, { pr
 assert(forgedRelease.status === 400, "Expected forged release key refused");
 assert(/does not match/.test(forgedRelease.data.error), `Forged key refused for the wrong reason: ${forgedRelease.data.error}`);
 // Double-broker check at the door: wrong carrier keeps the key withheld, right carrier clears it
-const wrongCarrier = await req("POST", `/api/loads/${loadAId}/carrier-check`, { dot: "DOT-7777777" });
+const wrongCarrier = await req("POST", `/api/loads/${loadAId}/carrier-check`, { dot: "DOT-7777777" }, tokensA.dock);
 assert(wrongCarrier.ok && wrongCarrier.data.load.carrierCheck.match === false, "Expected carrier mismatch");
 const blockedRelease = await req("POST", `/api/loads/${loadAId}/reveal-pod`, { preimage: keyA.preimage });
 assert(blockedRelease.status === 400, `Expected release refused after carrier mismatch, got ${blockedRelease.status}`);
-const rightCarrier = await req("POST", `/api/loads/${loadAId}/carrier-check`, { dot: "DOT-99000001" });
+const rightCarrier = await req("POST", `/api/loads/${loadAId}/carrier-check`, { dot: "DOT-99000001" }, tokensA.dock);
 assert(rightCarrier.ok && rightCarrier.data.load.carrierCheck.match === true, "Expected carrier match");
 console.log("      Carrier mismatch at the door: key withheld; forged key refused; right carrier verified");
 
@@ -148,7 +169,13 @@ proof.scenarios.happyPathAndRogueBroker = {
   sha256Valid: verifiedCell.sha256Valid,
   sealNumber: verifiedCell.payload.sealNumber,
   dockKeyMadeByClient: true,
+  dockHashSource: createdA.data.load.dockHashSource,
   serverSawOnlyHashBeforeRelease: createdA.data.load.preimageRevealed === null,
+  tokenChecks: {
+    dispatchWithoutToken: noToken.status,
+    dispatchWithDockToken: wrongRole.status,
+    dispatchBeforeDockHash: tooEarly.data.code,
+  },
 };
 
 proof.scenarios.doubleBrokerCaughtAtDock = {
@@ -176,10 +203,12 @@ const createdB = await req("POST", "/api/loads", {
 });
 assert(createdB.ok && createdB.data.load.status === "LOCKED", `Scenario B lock failed: ${JSON.stringify(createdB.data)}`);
 const loadBId = createdB.data.load.id;
-const rejectedB = await req("POST", `/api/loads/${loadBId}/reject-load`, {
-  reason: "Broken trailer seal SL-991",
-  inspectorName: "R. Chen · Bay 2",
-});
+const rejectedB = await req(
+  "POST",
+  `/api/loads/${loadBId}/reject-load`,
+  { reason: "Broken trailer seal SL-991", inspectorName: "R. Chen · Bay 2" },
+  createdB.data.tokens.dock
+);
 assert(rejectedB.ok && rejectedB.data.load.status === "CANCELLED", `Scenario B cancel failed: ${JSON.stringify(rejectedB.data)}`);
 console.log(`[2/4] Failure Mode 2 (Rejected Cargo) OK: #${loadBId} unlocked in ${rejectedB.data.load.cancelElapsedMs}ms`);
 
@@ -219,9 +248,12 @@ try {
   console.log(`[3/4] Failure Mode 3 (Insufficient Liquidity) OK: HTTP 409 shortfall=${attempt.data.shortfallCkb} CKB on ${attempt.data.channelLabel}`);
 } finally {
   if (holder.ok && holder.data.load?.id) {
-    await req("POST", `/api/loads/${holder.data.load.id}/reject-load`, {
-      reason: "Cleanup after liquidity test",
-    });
+    await req(
+      "POST",
+      `/api/loads/${holder.data.load.id}/reject-load`,
+      { reason: "Cleanup after liquidity test" },
+      holder.data.tokens.dock
+    );
   }
 }
 

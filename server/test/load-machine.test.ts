@@ -228,8 +228,11 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     await coord.init();
     const L = coord.createLoad(TEST_LOAD).id;
 
-    await assert.rejects(() => coord.dispatchAndLock(L, undefined), /payment hash H/);
-    await assert.rejects(() => coord.dispatchAndLock(L, "0xabc"), /payment hash H/);
+    await assert.rejects(
+      () => coord.dispatchAndLock(L, undefined),
+      (err: unknown) => (err as { code?: string }).code === "DOCK_HASH_MISSING"
+    );
+    await assert.rejects(() => coord.dispatchAndLock(L, "0xabc"), /paymentHash must be H/);
     assert.equal(coord.getSnapshot().loads.find((l) => l.id === L)!.status, "DRAFT");
     coord.shutdown();
   });

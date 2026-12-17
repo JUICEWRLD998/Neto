@@ -5,6 +5,7 @@ import {
   SimulatedCkbPodCellMinter,
   type PodCellMinter,
 } from "./ckb/pod-cell.js";
+import { demoToolsEnabled } from "./config.js";
 import { NetoDatabase } from "./db.js";
 import { ConsigneeVault } from "./domain/consignee-vault.js";
 import { DetentionMeter } from "./domain/detention-meter.js";
@@ -14,6 +15,7 @@ import {
   computeFreightEconomics,
   isInFlightStatus,
 } from "./domain/load-machine.js";
+import { CoordinatorError } from "./errors.js";
 import { lookupCarrier } from "./fmcsa.js";
 import type { SettlementGateway } from "./fiber/gateway.js";
 import type {
@@ -24,6 +26,7 @@ import type {
   PodReceipt,
   SystemSnapshot,
   TimelineEvent,
+  TokenRole,
 } from "./types.js";
 import { WebhookService } from "./webhooks.js";
 
@@ -172,6 +175,9 @@ export class NetoCoordinator {
     }
 
     for (const load of this.db.listLoads()) {
+      // Loads saved before the dock-first key flow have no dock fields.
+      load.dockHash ??= null;
+      load.dockHashSource ??= null;
       this.loads.set(load.id, load);
     }
 
@@ -250,6 +256,8 @@ export class NetoCoordinator {
       shipperTotalCkb: econ.shipperTotalCkb,
       status: "DRAFT",
       paymentHash: null,
+      dockHash: null,
+      dockHashSource: null,
       invoiceAddress: null,
       preimageRevealed: null,
       freeTimeTotalSec: freeSec,
@@ -338,6 +346,7 @@ export class NetoCoordinator {
       engineMode: this.gateway.mode,
       engineLabel: this.gateway.engineLabel,
       network: "CKB Pudge Testnet + Fiber v0.10.1",
+      demoTools: demoToolsEnabled(),
       demoClockLabel: `Testnet clock: ${this.freeTimeSec}s = 2h free time, one ${this.detentionTickIntervalSec}s tick = 1 min of detention`,
       nodes: this.gateway.getNodes(),
       channels: this.channels,
@@ -384,18 +393,87 @@ export class NetoCoordinator {
   }
 
   /**
-   * Lock the 3-hop hold payment to the dock's payment hash H.
-   * The dock made R on its own device and sends only H = SHA256(R). Neto never sees R here.
+   * Makes the two capability tokens of a load and stores only their SHA-256 hashes.
+   * The plain tokens are returned once, to the creator, and cannot be read again.
    */
-  async dispatchAndLock(loadId: string, dockPaymentHash: unknown): Promise<LoadRecord> {
+  issueTokens(loadId: string): Record<TokenRole, string> {
+    this.getLoadOrThrow(loadId);
+    const tokens = {
+      owner: crypto.randomBytes(32).toString("hex"),
+      dock: crypto.randomBytes(32).toString("hex"),
+    };
+    for (const role of ["owner", "dock"] as const) {
+      this.db.saveTokenHash(loadId, role, hashToken(tokens[role]));
+    }
+    return tokens;
+  }
+
+  /** Constant-time check. Loads without stored tokens (created before role tokens) never pass. */
+  checkToken(loadId: string, role: TokenRole, token: string): boolean {
+    const stored = this.db.getTokenHash(loadId, role);
+    if (!stored) return false;
+    const given = Buffer.from(hashToken(token), "hex");
+    const wanted = Buffer.from(stored, "hex");
+    return given.length === wanted.length && crypto.timingSafeEqual(given, wanted);
+  }
+
+  /**
+   * The dock registers H = SHA256(R). R is made on the dock's own device and never sent.
+   * Only while the load is a draft; a second call replaces the first.
+   */
+  registerDockHash(loadId: string, paymentHash: unknown): LoadRecord {
     const load = this.getLoadOrThrow(loadId);
-    assertCanTransition(load.status, "LOCKED", "dispatchAndLock");
-    if (!ConsigneeVault.isHex32(dockPaymentHash)) {
-      throw new Error(
-        "Dispatch needs the receiving dock's payment hash H (0x + 64 hex). The dock creates its release key on its own device and shares only H."
+    if (load.status !== "DRAFT") {
+      throw new CoordinatorError(
+        409,
+        "NOT_DRAFT",
+        `The release hash can only be registered before escrow is locked (status=${load.status})`
       );
     }
-    const paymentHash = dockPaymentHash.toLowerCase();
+    if (!ConsigneeVault.isHex32(paymentHash)) {
+      throw new Error("paymentHash must be H = SHA256(R): 0x followed by 64 hex characters");
+    }
+    load.dockHash = paymentHash.toLowerCase();
+    load.dockHashSource = "dock-device";
+    this.pushEvent(
+      load,
+      "dock",
+      "info",
+      "Receiving dock registered its release hash from its own device",
+      `Neto received only H = ${load.dockHash.slice(0, 14)}…. The key R stays on the dock's device.`
+    );
+    this.broadcast();
+    return load;
+  }
+
+  /**
+   * Lock the 3-hop hold payment to the dock's hash H.
+   * H is the one the dock registered. A dispatching system that got H from the dock elsewhere
+   * may pass it here instead (integration path). Neto never sees R.
+   */
+  async dispatchAndLock(loadId: string, bodyHash?: unknown): Promise<LoadRecord> {
+    const load = this.getLoadOrThrow(loadId);
+    assertCanTransition(load.status, "LOCKED", "dispatchAndLock");
+    const supplied = bodyHash === undefined || bodyHash === null || bodyHash === "" ? null : bodyHash;
+    if (supplied !== null && !ConsigneeVault.isHex32(supplied)) {
+      throw new Error("paymentHash must be H = SHA256(R): 0x followed by 64 hex characters");
+    }
+    const suppliedHash = supplied === null ? null : (supplied as string).toLowerCase();
+    if (load.dockHash && suppliedHash && load.dockHash !== suppliedHash) {
+      throw new CoordinatorError(
+        409,
+        "DOCK_HASH_MISMATCH",
+        "The supplied hash differs from the one the dock registered"
+      );
+    }
+    const paymentHash = load.dockHash ?? suppliedHash;
+    if (!paymentHash) {
+      throw new CoordinatorError(
+        409,
+        "DOCK_HASH_MISSING",
+        "The dock has not registered its release key yet"
+      );
+    }
     const reused = Array.from(this.loads.values()).some(
       (l) => l.id !== load.id && l.paymentHash === paymentHash && isInFlightStatus(l.status)
     );
@@ -438,6 +516,11 @@ export class NetoCoordinator {
     }
 
     this.channels = locked.channels;
+    // Only now, so a failed lock leaves the draft as it was and the dock can still register.
+    if (!load.dockHash) {
+      load.dockHash = paymentHash;
+      load.dockHashSource = "integration";
+    }
     load.paymentHash = paymentHash;
     load.invoiceAddress = locked.invoiceAddress;
     load.status = "LOCKED";
@@ -445,13 +528,16 @@ export class NetoCoordinator {
     load.updatedAt = new Date().toISOString();
     this.db.saveLoad(load);
 
-    this.pushEvent(
-      load,
-      "dock",
-      "info",
-      "Receiving dock created the release key on its own device",
-      `Neto received only H = SHA256(R) = ${paymentHash.slice(0, 14)}…. Nobody can claim this payment until the dock releases R at delivery.`
-    );
+    // A dock-device hash already has its own event from registerDockHash.
+    if (load.dockHashSource === "integration") {
+      this.pushEvent(
+        load,
+        "system",
+        "info",
+        "Release hash H supplied by the dispatching system (API)",
+        `Neto received only H = ${paymentHash.slice(0, 14)}…. Nobody can claim this payment until the key R is released at delivery.`
+      );
+    }
     this.pushEvent(
       load,
       "shipper",
@@ -957,6 +1043,10 @@ export class NetoCoordinator {
   shutdown() {
     this.meter.stopAll();
   }
+}
+
+function hashToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
 }
 
 type InspectionInput = {

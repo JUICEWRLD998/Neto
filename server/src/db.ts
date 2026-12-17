@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { DetentionTick, LoadRecord, PodReceipt, TimelineEvent } from "./types.js";
+import type { DetentionTick, LoadRecord, PodReceipt, TimelineEvent, TokenRole } from "./types.js";
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -43,6 +43,15 @@ export class NetoDatabase {
         load_id TEXT NOT NULL,
         payload TEXT NOT NULL,
         settled_at TEXT NOT NULL
+      );
+
+      -- Only SHA-256 hashes of the capability tokens. Kept out of the loads payload on purpose,
+      -- so a token hash can never end up in a snapshot, an SSE event or a webhook.
+      CREATE TABLE IF NOT EXISTS load_tokens (
+        load_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        token_hash TEXT NOT NULL,
+        PRIMARY KEY (load_id, role)
       );
 
       CREATE TABLE IF NOT EXISTS webhooks (
@@ -92,6 +101,22 @@ export class NetoDatabase {
     this.db
       .prepare(`UPDATE webhooks SET last_status = ?, last_delivery_at = ? WHERE id = ?`)
       .run(status, at, id);
+  }
+
+  saveTokenHash(loadId: string, role: TokenRole, tokenHash: string) {
+    this.db
+      .prepare(
+        `INSERT INTO load_tokens (load_id, role, token_hash) VALUES (?, ?, ?)
+         ON CONFLICT(load_id, role) DO UPDATE SET token_hash = excluded.token_hash`
+      )
+      .run(loadId, role, tokenHash);
+  }
+
+  getTokenHash(loadId: string, role: TokenRole): string | null {
+    const row = this.db
+      .prepare(`SELECT token_hash FROM load_tokens WHERE load_id = ? AND role = ?`)
+      .get(loadId, role) as { token_hash: string } | undefined;
+    return row?.token_hash ?? null;
   }
 
   saveLoad(load: LoadRecord) {

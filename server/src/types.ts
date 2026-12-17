@@ -6,7 +6,10 @@ export type LoadStatus =
   | "SETTLED"
   | "CANCELLED";
 
-export type PartyRole = "shipper" | "broker" | "carrier" | "dock" | "system";
+/** Per-load capability roles. Tokens are never part of LoadRecord or SystemSnapshot. */
+export type TokenRole = "owner" | "dock";
+
+export type PartyRole ="shipper" | "broker" | "carrier" | "dock" | "system";
 
 export interface DetentionTick {
   id: string;
@@ -107,7 +110,15 @@ export interface LoadRecord {
   brokerFeeCkb: number;
   shipperTotalCkb: number;
   status: LoadStatus;
+  /** Set when escrow is locked. */
   paymentHash: string | null;
+  /**
+   * H = SHA256(R), registered before escrow is locked. A hash only: the release key R
+   * is made on the dock's own device and never reaches the server before release.
+   */
+  dockHash: string | null;
+  /** "dock-device": the dock registered it itself. "integration": the dispatching system supplied it. */
+  dockHashSource: "dock-device" | "integration" | null;
   invoiceAddress: string | null;
   preimageRevealed: string | null;
   freeTimeTotalSec: number;
@@ -188,6 +199,8 @@ export interface SystemSnapshot {
   engineMode: "P1_SANDBOX_STUB" | "LIVE_FIBER_TESTNET";
   engineLabel: string;
   network: string;
+  /** True when the API runs with NETO_DEMO_TOOLS=1: attack-broker, reset and rebalance are enabled. */
+  demoTools: boolean;
   demoClockLabel: string;
   nodes: NodeSummary[];
   channels: ChannelSnapshot[];
