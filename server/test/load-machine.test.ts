@@ -17,6 +17,21 @@ import { SandboxReplayGateway } from "../src/fiber/gateway.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const PARTIES = {
+  shipperName: "Test Shipper",
+  brokerName: "Test Broker",
+  carrierName: "Test Carrier (DOT-3910421)",
+  dockName: "Test Dock",
+};
+const TEST_LOAD = {
+  ...PARTIES,
+  origin: "Chicago, IL",
+  destination: "Atlanta, GA",
+  equipment: "53' Reefer",
+  carrierNetCkb: 100,
+  brokerFeeBps: 800,
+};
+
 function makeTempDb(): NetoDatabase {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neto-test-"));
   return new NetoDatabase(path.join(dir, "test.db"));
@@ -131,10 +146,11 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
       countdownStepMs: 30,
     });
     await coord.init();
+    const L = coord.createLoad(TEST_LOAD).id;
 
     // 1. Dock makes its key on its own device; Neto gets only H
     const dock = ConsigneeVault.generateDockKey();
-    const locked = await coord.dispatchAndLock("NT-4091", dock.paymentHash);
+    const locked = await coord.dispatchAndLock(L, dock.paymentHash);
     assert.equal(locked.status, "LOCKED");
     assert.equal(locked.paymentHash, dock.paymentHash);
     assert.equal(locked.preimageRevealed, null);
@@ -144,34 +160,34 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     );
 
     // 2. Rogue Broker theft attempt rejected
-    const attack = await coord.simulateRogueBrokerAttack("NT-4091");
+    const attack = await coord.simulateRogueBrokerAttack(L);
     assert.equal(attack.rejected, true);
     assert.equal(attack.invoiceStillReceived, true);
     assert.equal(attack.load.brokerAttackAttempts, 1);
 
     // 3. Arrive at dock -> wait for free time expiry + detention ticks
-    coord.arriveAtDock("NT-4091");
-    await sleep(160);
-    const mid = coord.getSnapshot().loads.find((l) => l.id === "NT-4091")!;
+    coord.arriveAtDock(L);
+    await sleep(300);
+    const mid = coord.getSnapshot().loads.find((l) => l.id === L)!;
     assert.equal(mid.status, "DETENTION");
     assert.ok(mid.detentionTicksCount >= 2, `Expected >=2 ticks, got ${mid.detentionTicksCount}`);
 
     // 4. A wrong key is refused and changes nothing
     await assert.rejects(
-      () => coord.revealPodAndSettle("NT-4091", "0x" + "22".repeat(32)),
+      () => coord.revealPodAndSettle(L, "0x" + "22".repeat(32)),
       /does not match/
     );
-    assert.equal(coord.getSnapshot().loads.find((l) => l.id === "NT-4091")!.status, "DETENTION");
+    assert.equal(coord.getSnapshot().loads.find((l) => l.id === L)!.status, "DETENTION");
 
     // 5. The real R is still refused until the dock has checked the carrier at the door
     await assert.rejects(
-      () => coord.revealPodAndSettle("NT-4091", dock.preimage),
+      () => coord.revealPodAndSettle(L, dock.preimage),
       /Check the carrier at the door/
     );
-    assert.equal((await coord.checkCarrierAtDock("NT-4091", "DOT-3910421")).carrierCheck?.match, true);
+    assert.equal((await coord.checkCarrierAtDock(L, "DOT-3910421")).carrierCheck?.match, true);
 
     // 6. Dock releases the real R -> atomic settlement halts detention
-    const settled = await coord.revealPodAndSettle("NT-4091", dock.preimage);
+    const settled = await coord.revealPodAndSettle(L, dock.preimage);
     assert.equal(settled.status, "SETTLED");
     assert.equal(settled.preimageRevealed, dock.preimage);
     assert.equal(settled.settledVia, "hosted-node");
@@ -190,9 +206,10 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     await gateway.init();
     const coord = new NetoCoordinator(gateway, { db: makeTempDb() });
     await coord.init();
+    const L = coord.createLoad(TEST_LOAD).id;
 
-    await coord.dispatchAndLock("NT-4091", ConsigneeVault.generateDockKey().paymentHash);
-    const cancelled = await coord.rejectDamagedLoad("NT-4091");
+    await coord.dispatchAndLock(L, ConsigneeVault.generateDockKey().paymentHash);
+    const cancelled = await coord.rejectDamagedLoad(L);
     assert.equal(cancelled.status, "CANCELLED");
 
     const snap = coord.getSnapshot();
@@ -209,10 +226,11 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     await gateway.init();
     const coord = new NetoCoordinator(gateway, { db: makeTempDb() });
     await coord.init();
+    const L = coord.createLoad(TEST_LOAD).id;
 
-    await assert.rejects(() => coord.dispatchAndLock("NT-4091", undefined), /payment hash H/);
-    await assert.rejects(() => coord.dispatchAndLock("NT-4091", "0xabc"), /payment hash H/);
-    assert.equal(coord.getSnapshot().loads.find((l) => l.id === "NT-4091")!.status, "DRAFT");
+    await assert.rejects(() => coord.dispatchAndLock(L, undefined), /payment hash H/);
+    await assert.rejects(() => coord.dispatchAndLock(L, "0xabc"), /payment hash H/);
+    assert.equal(coord.getSnapshot().loads.find((l) => l.id === L)!.status, "DRAFT");
     coord.shutdown();
   });
 
@@ -221,14 +239,15 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     await gateway.init();
     const coord = new NetoCoordinator(gateway, { db: makeTempDb() });
     await coord.init();
+    const L = coord.createLoad(TEST_LOAD).id;
 
     const dock = ConsigneeVault.generateDockKey();
-    await coord.dispatchAndLock("NT-4091", dock.paymentHash);
+    await coord.dispatchAndLock(L, dock.paymentHash);
     await assert.rejects(
-      () => coord.confirmOwnNodeSettlement("NT-4091", "0x" + "33".repeat(32)),
+      () => coord.confirmOwnNodeSettlement(L, "0x" + "33".repeat(32)),
       /does not match/
     );
-    const settled = await coord.confirmOwnNodeSettlement("NT-4091", dock.preimage);
+    const settled = await coord.confirmOwnNodeSettlement(L, dock.preimage);
     assert.equal(settled.status, "SETTLED");
     assert.equal(settled.settledVia, "own-node");
     coord.shutdown();
@@ -239,18 +258,19 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     await gateway.init();
     const coord = new NetoCoordinator(gateway, { db: makeTempDb() });
     await coord.init();
+    const L = coord.createLoad(TEST_LOAD).id;
 
     const dock = ConsigneeVault.generateDockKey();
-    await coord.dispatchAndLock("NT-4091", dock.paymentHash);
+    await coord.dispatchAndLock(L, dock.paymentHash);
 
-    const mismatch = await coord.checkCarrierAtDock("NT-4091", "DOT-7777777");
+    const mismatch = await coord.checkCarrierAtDock(L, "DOT-7777777");
     assert.equal(mismatch.carrierCheck?.match, false);
-    await assert.rejects(() => coord.revealPodAndSettle("NT-4091", dock.preimage), /carrier check failed/);
-    assert.equal(coord.getSnapshot().loads.find((l) => l.id === "NT-4091")!.status, "LOCKED");
+    await assert.rejects(() => coord.revealPodAndSettle(L, dock.preimage), /carrier check failed/);
+    assert.equal(coord.getSnapshot().loads.find((l) => l.id === L)!.status, "LOCKED");
 
-    const ok = await coord.checkCarrierAtDock("NT-4091", "3910421");
+    const ok = await coord.checkCarrierAtDock(L, "3910421");
     assert.equal(ok.carrierCheck?.match, true);
-    const settled = await coord.revealPodAndSettle("NT-4091", dock.preimage);
+    const settled = await coord.revealPodAndSettle(L, dock.preimage);
     assert.equal(settled.status, "SETTLED");
     coord.shutdown();
   });
@@ -260,8 +280,10 @@ describe("NetoCoordinator end-to-end settlement & cancellation flows", () => {
     await gateway.init();
     const coord = new NetoCoordinator(gateway, { db: makeTempDb() });
     await coord.init();
+    const L = coord.createLoad(TEST_LOAD).id;
 
     const oversized = coord.createLoad({
+      ...PARTIES,
       origin: "Seattle, WA",
       destination: "Denver, CO",
       equipment: "53' Reefer",

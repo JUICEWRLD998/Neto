@@ -7,7 +7,7 @@ import { NetoCoordinator } from "./engine.js";
 import { createSettlementGateway, InsufficientLiquidityError } from "./fiber/gateway.js";
 import { lookupCarrier } from "./fmcsa.js";
 import { buildPassport } from "./passport.js";
-import { normalizeDot } from "./engine.js";
+import { normalizeDot, payeeDot } from "./engine.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -172,10 +172,12 @@ app.post<{
     freeTimeSec?: number;
     detentionRateCkbPerTick?: number;
     carrierAddress?: string;
-    /** Real-world hours of free time (mapped to the demo clock). */
+    /** USDOT number of the payee carrier; added to carrierName as "(DOT-1234567)". */
+    carrierDot?: string;
+    /** Real hours of free time (mapped to the testnet clock). */
     detentionFreeHours?: number;
-    /** Real-world detention rate in USD per hour (mapped to CKB per demo tick). */
-    detentionRateUsdPerHour?: number;
+    /** Detention rate in CKB per real hour (mapped to CKB per tick). */
+    detentionRateCkbPerHour?: number;
     dispatchImmediately?: boolean;
     /** Required with dispatchImmediately: H = SHA256(R) from the dock's device. */
     paymentHash?: string;
@@ -183,8 +185,39 @@ app.post<{
 }>("/api/loads", async (request, reply) => {
   try {
     const body = request.body ?? {};
-    const carrierNetCkb = Number(body.carrierNetCkb ?? 100);
-    const brokerFeeBps = Number(body.brokerFeeBps ?? 800);
+    const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+    const required = {
+      origin: text(body.origin),
+      destination: text(body.destination),
+      equipment: text(body.equipment),
+      shipperName: text(body.shipperName),
+      brokerName: text(body.brokerName),
+      carrierName: text(body.carrierName),
+      dockName: text(body.dockName),
+    };
+    const missing = Object.entries(required)
+      .filter(([, v]) => !v)
+      .map(([k]) => k);
+    if (missing.length > 0) {
+      return reply.code(400).send({ error: `Missing required fields: ${missing.join(", ")}` });
+    }
+    let carrierName = required.carrierName;
+    if (body.carrierDot !== undefined && body.carrierDot !== "") {
+      const dot = normalizeDot(body.carrierDot);
+      if (!dot) return reply.code(400).send({ error: "carrierDot must be a 5 to 8 digit USDOT number" });
+      const named = payeeDot(carrierName);
+      if (!named) carrierName = `${carrierName} (${dot})`;
+      else if (named !== dot) {
+        return reply.code(400).send({ error: "carrierDot does not match the DOT in carrierName" });
+      }
+    }
+    if (!payeeDot(carrierName)) {
+      return reply.code(400).send({
+        error: "The payee carrier's USDOT number is required (carrierDot, or \"(DOT-1234567)\" in carrierName)",
+      });
+    }
+    const carrierNetCkb = Number(body.carrierNetCkb);
+    const brokerFeeBps = Number(body.brokerFeeBps);
     const freeTimeSec = body.freeTimeSec !== undefined ? Number(body.freeTimeSec) : undefined;
     const detentionRateCkbPerTick =
       body.detentionRateCkbPerTick !== undefined
@@ -212,16 +245,11 @@ app.post<{
       carrierAddress,
       detentionFreeHours:
         body.detentionFreeHours !== undefined ? Number(body.detentionFreeHours) : undefined,
-      detentionRateUsdPerHour:
-        body.detentionRateUsdPerHour !== undefined ? Number(body.detentionRateUsdPerHour) : undefined,
+      detentionRateCkbPerHour:
+        body.detentionRateCkbPerHour !== undefined ? Number(body.detentionRateCkbPerHour) : undefined,
       reference: body.reference,
-      origin: body.origin?.trim() || "Chicago, IL",
-      destination: body.destination?.trim() || "Atlanta, GA",
-      equipment: body.equipment?.trim() || "53' Reefer (-10°F)",
-      shipperName: body.shipperName,
-      brokerName: body.brokerName,
-      carrierName: body.carrierName,
-      dockName: body.dockName,
+      ...required,
+      carrierName,
       carrierNetCkb,
       brokerFeeBps,
       freeTimeSec,

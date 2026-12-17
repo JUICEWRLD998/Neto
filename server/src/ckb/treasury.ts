@@ -126,7 +126,7 @@ export async function fetchChainTreasury(force = false): Promise<ChainTreasurySn
       savedWallets.forEach((w, idx) => {
         wallets.push({
           role: w.id,
-          name: w.name,
+          name: `${w.id.charAt(0).toUpperCase()}${w.id.slice(1)} node wallet`,
           address: w.address,
           onChainCkb: Number(balances[idx].toFixed(2)),
           explorerUrl: `https://pudge.explorer.nervos.org/address/${w.address}`,

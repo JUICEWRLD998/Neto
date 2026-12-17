@@ -5,9 +5,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const ROLES = [
-  { id: "shipper", name: "Meridian Cold Logistics (Shipper)", p2pPort: 8228, rpcPort: 8227 },
-  { id: "broker", name: "Apex Freight Brokerage (Broker)", p2pPort: 8238, rpcPort: 8237 },
-  { id: "carrier", name: "Kofi Haulage LLC (Carrier)", p2pPort: 8248, rpcPort: 8247 },
+  { id: "shipper", name: "Shipper node", p2pPort: 8228, rpcPort: 8227 },
+  { id: "broker", name: "Broker node", p2pPort: 8238, rpcPort: 8237 },
+  { id: "carrier", name: "Carrier node", p2pPort: 8248, rpcPort: 8247 },
 ];
 
 const NODES_DIR = path.resolve(process.cwd(), ".neto-nodes");

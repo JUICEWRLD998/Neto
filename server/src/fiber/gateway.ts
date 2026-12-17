@@ -217,21 +217,21 @@ export class LiveFiberGateway implements SettlementGateway {
     return [
       {
         role: "shipper",
-        name: "Meridian Cold Logistics",
+        name: "Shipper node",
         nodeName: this.shipperInfo.node_name || "neto-shipper",
         version: this.shipperInfo.version,
         pubkey: this.shipperInfo.pubkey,
       },
       {
         role: "broker",
-        name: "Apex Freight Brokerage",
+        name: "Broker node",
         nodeName: this.brokerInfo.node_name || "neto-broker",
         version: this.brokerInfo.version,
         pubkey: this.brokerInfo.pubkey,
       },
       {
         role: "carrier",
-        name: "Kofi Haulage LLC",
+        name: "Carrier node",
         nodeName: this.carrierInfo.node_name || "neto-carrier",
         version: this.carrierInfo.version,
         pubkey: this.carrierInfo.pubkey,
@@ -705,7 +705,7 @@ export class SandboxReplayGateway implements SettlementGateway {
     this.nodes = [
       {
         role: "shipper",
-        name: "Meridian Cold Logistics",
+        name: "Shipper node",
         nodeName: p0?.nodes?.shipper?.name ?? "neto-shipper",
         version: p0?.nodes?.shipper?.version ?? "0.10.1",
         pubkey:
@@ -714,7 +714,7 @@ export class SandboxReplayGateway implements SettlementGateway {
       },
       {
         role: "broker",
-        name: "Apex Freight Brokerage",
+        name: "Broker node",
         nodeName: p0?.nodes?.broker?.name ?? "neto-broker",
         version: p0?.nodes?.broker?.version ?? "0.10.1",
         pubkey:
@@ -723,7 +723,7 @@ export class SandboxReplayGateway implements SettlementGateway {
       },
       {
         role: "carrier",
-        name: "Kofi Haulage LLC",
+        name: "Carrier node",
         nodeName: p0?.nodes?.carrier?.name ?? "neto-carrier",
         version: p0?.nodes?.carrier?.version ?? "0.10.1",
         pubkey:

@@ -27,19 +27,18 @@ import type {
 } from "./types.js";
 import { WebhookService } from "./webhooks.js";
 
-const USD_PER_CKB = 15;
 const DEFAULT_MAX_DETENTION_TICKS = 12;
 
 /**
- * Demo clock scale (see getSnapshot().demoClockLabel): 5s of demo free time = 2h real,
+ * Testnet clock scale (see getSnapshot().demoClockLabel): 5s of free time on the testnet clock = 2h real,
  * so 1 real hour of free time = 2.5s. One detention tick = 1 real minute of detention,
- * so $X per hour = X/60 USD per tick = X/60/USD_PER_CKB CKB per tick.
+ * so X CKB per hour = X/60 CKB per tick.
  */
 const FREE_SEC_PER_REAL_HOUR = 2.5;
 
 export function detentionDemoMapping(
   freeHours?: number,
-  usdPerHour?: number
+  ckbPerHour?: number
 ): { freeTimeSec?: number; detentionRateCkbPerTick?: number } {
   const out: { freeTimeSec?: number; detentionRateCkbPerTick?: number } = {};
   if (freeHours !== undefined) {
@@ -48,11 +47,11 @@ export function detentionDemoMapping(
     }
     out.freeTimeSec = Number((freeHours * FREE_SEC_PER_REAL_HOUR).toFixed(2));
   }
-  if (usdPerHour !== undefined) {
-    if (!Number.isFinite(usdPerHour) || usdPerHour <= 0 || usdPerHour > 1000) {
-      throw new Error("detentionRateUsdPerHour must be between 0 and 1000");
+  if (ckbPerHour !== undefined) {
+    if (!Number.isFinite(ckbPerHour) || ckbPerHour <= 0 || ckbPerHour > 600) {
+      throw new Error("detentionRateCkbPerHour must be between 0 and 600");
     }
-    out.detentionRateCkbPerTick = Number(Math.max(0.01, usdPerHour / 60 / USD_PER_CKB).toFixed(4));
+    out.detentionRateCkbPerTick = Number(Math.max(0.01, ckbPerHour / 60).toFixed(4));
   }
   return out;
 }
@@ -176,19 +175,6 @@ export class NetoCoordinator {
       this.loads.set(load.id, load);
     }
 
-    if (!this.loads.has("NT-4091")) {
-      const def = this.buildLoadRecord({
-        id: "NT-4091",
-        origin: "Chicago, IL",
-        destination: "Atlanta, GA",
-        equipment: "53' Reefer (-10°F)",
-        carrierNetCkb: 100,
-        brokerFeeBps: 800,
-      });
-      this.loads.set(def.id, def);
-      this.db.saveLoad(def);
-    }
-
     // After a restart, a live load stays in escrow: the hold TLC lives on the fnn nodes,
     // the payment hash is in the DB, and the release key is on the dock's device, so the
     // dock can still settle. The detention meter does not resume by itself.
@@ -212,6 +198,11 @@ export class NetoCoordinator {
         origin: load.origin,
         destination: load.destination,
         equipment: load.equipment,
+        shipperName: load.shipperName,
+        brokerName: load.brokerName,
+        carrierName: load.carrierName,
+        dockName: load.dockName,
+        carrierAddress: load.carrierAddress ?? null,
         carrierNetCkb: load.carrierNetCkb,
         brokerFeeBps: load.brokerFeeBps,
       });
@@ -227,10 +218,10 @@ export class NetoCoordinator {
     origin: string;
     destination: string;
     equipment: string;
-    shipperName?: string;
-    brokerName?: string;
-    carrierName?: string;
-    dockName?: string;
+    shipperName: string;
+    brokerName: string;
+    carrierName: string;
+    dockName: string;
     carrierNetCkb: number;
     brokerFeeBps: number;
     freeTimeSec?: number;
@@ -238,7 +229,7 @@ export class NetoCoordinator {
     carrierAddress?: string | null;
   }): LoadRecord {
     const now = new Date().toISOString();
-    const id = input.id ?? `NT-${Math.floor(4100 + Math.random() * 899)}`;
+    const id = input.id ?? this.newLoadId();
     const econ = computeFreightEconomics(input.carrierNetCkb, input.brokerFeeBps);
     const freeSec = input.freeTimeSec ?? this.freeTimeSec;
     const detRate = input.detentionRateCkbPerTick ?? 0.5;
@@ -249,15 +240,14 @@ export class NetoCoordinator {
       origin: input.origin,
       destination: input.destination,
       equipment: input.equipment,
-      shipperName: input.shipperName?.trim() || "Meridian Cold Logistics",
-      brokerName: input.brokerName?.trim() || "Apex Freight Brokerage (MC-884120)",
-      carrierName: input.carrierName?.trim() || "Kofi Haulage LLC (DOT-3910421)",
-      dockName: input.dockName?.trim() || "Peachtree Cold Storage · Bay B-14",
+      shipperName: input.shipperName.trim(),
+      brokerName: input.brokerName.trim(),
+      carrierName: input.carrierName.trim(),
+      dockName: input.dockName.trim(),
       carrierNetCkb: econ.carrierNetCkb,
       brokerFeeBps: econ.brokerFeeBps,
       brokerFeeCkb: econ.brokerFeeCkb,
       shipperTotalCkb: econ.shipperTotalCkb,
-      usdPerCkb: USD_PER_CKB,
       status: "DRAFT",
       paymentHash: null,
       invoiceAddress: null,
@@ -283,6 +273,15 @@ export class NetoCoordinator {
       ticks: [],
       events: [],
     };
+  }
+
+  /** A load id that is not in use yet (NT- plus four digits). */
+  private newLoadId(): string {
+    for (let i = 0; i < 50; i++) {
+      const id = `NT-${Math.floor(1000 + Math.random() * 9000)}`;
+      if (!this.loads.has(id)) return id;
+    }
+    return `NT-${Date.now().toString().slice(-8)}`;
   }
 
   /** Raw data the passport is computed from. */
@@ -339,14 +338,11 @@ export class NetoCoordinator {
       engineMode: this.gateway.mode,
       engineLabel: this.gateway.engineLabel,
       network: "CKB Pudge Testnet + Fiber v0.10.1",
-      usdPerCkb: USD_PER_CKB,
-      demoClockLabel: `Accelerated Demo Clock (${this.freeTimeSec}s = 2h free time · ${this.detentionTickIntervalSec}s tick = 1 min real)`,
+      demoClockLabel: `Testnet clock: ${this.freeTimeSec}s = 2h free time, one ${this.detentionTickIntervalSec}s tick = 1 min of detention`,
       nodes: this.gateway.getNodes(),
       channels: this.channels,
       activeLoadId: this.activeLoadId,
-      loads: Array.from(this.loads.values()).sort((a, b) =>
-        a.id === "NT-4091" ? -1 : b.id === "NT-4091" ? 1 : b.createdAt.localeCompare(a.createdAt)
-      ),
+      loads: Array.from(this.loads.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       receipts: this.db.listReceipts(),
       updatedAt: new Date().toISOString(),
     };
@@ -357,21 +353,21 @@ export class NetoCoordinator {
     origin: string;
     destination: string;
     equipment: string;
-    shipperName?: string;
-    brokerName?: string;
-    carrierName?: string;
-    dockName?: string;
+    shipperName: string;
+    brokerName: string;
+    carrierName: string;
+    dockName: string;
     carrierNetCkb: number;
     brokerFeeBps: number;
     freeTimeSec?: number;
     detentionRateCkbPerTick?: number;
-    /** Real-world hours of free time; mapped to demo seconds (see detentionDemoMapping). */
+    /** Real hours of free time; mapped to testnet-clock seconds (see detentionDemoMapping). */
     detentionFreeHours?: number;
-    /** Real-world detention rate in USD per hour; mapped to CKB per demo tick. */
-    detentionRateUsdPerHour?: number;
+    /** Detention rate in CKB per real hour; mapped to CKB per tick. */
+    detentionRateCkbPerHour?: number;
     carrierAddress?: string | null;
   }): LoadRecord {
-    const mapped = detentionDemoMapping(input.detentionFreeHours, input.detentionRateUsdPerHour);
+    const mapped = detentionDemoMapping(input.detentionFreeHours, input.detentionRateCkbPerHour);
     const load = this.buildLoadRecord({ ...input, ...mapped });
     this.loads.set(load.id, load);
     this.activeLoadId = load.id;
@@ -580,7 +576,6 @@ export class NetoCoordinator {
             loadId: current.id,
             tickNumber,
             amountCkb: res.amountCkb,
-            amountUsdEq: Number((res.amountCkb * current.usdPerCkb).toFixed(2)),
             brokerFeeCkb: res.brokerFeeCkb,
             elapsedMs: res.elapsedMs,
             paymentHash: res.paymentHash,
@@ -937,6 +932,11 @@ export class NetoCoordinator {
       origin: existing.origin,
       destination: existing.destination,
       equipment: existing.equipment,
+      shipperName: existing.shipperName,
+      brokerName: existing.brokerName,
+      carrierName: existing.carrierName,
+      dockName: existing.dockName,
+      carrierAddress: existing.carrierAddress ?? null,
       carrierNetCkb: existing.carrierNetCkb,
       brokerFeeBps: existing.brokerFeeBps,
     });
