@@ -119,7 +119,7 @@ export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
             className={cn(
               "neto-press min-h-[38px] rounded-[6px] text-[13px] font-medium transition-colors cursor-pointer",
               role === tab.key
-                ? "bg-[var(--accent)] text-white"
+                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             )}
           >

@@ -276,7 +276,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                   done
                     ? "bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
                     : current
-                    ? "bg-[var(--accent)] text-white"
+                    ? "bg-[var(--accent)] text-[var(--accent-ink)]"
                     : "bg-[var(--bg-elevated)] text-[var(--text-muted)] border border-[var(--border-default)]"
                 )}
               >

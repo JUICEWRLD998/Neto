@@ -144,7 +144,7 @@ export function Layout({ children, snapshot, connected, apiError, onRetry }: Lay
               {isLanding ? (
                 <Link
                   to="/dispatch"
-                  className="neto-press inline-flex h-8 items-center rounded-[6px] bg-[var(--accent)] px-3.5 text-[13px] font-medium text-white hover:bg-[var(--accent-hover)]"
+                  className="neto-press inline-flex h-8 items-center rounded-[6px] bg-[var(--accent)] px-3.5 text-[13px] font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
                 >
                   Open workspace
                 </Link>
