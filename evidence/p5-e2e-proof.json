@@ -1,16 +1,16 @@
 {
-  "verifiedAt": "2026-12-17T08:25:55.482Z",
+  "verifiedAt": "2026-12-17T09:12:32.050Z",
   "apiBase": "http://127.0.0.1:4000",
   "scenarios": {
     "happyPathAndRogueBroker": {
-      "loadId": "NT-4401",
+      "loadId": "NT-4547",
       "brokerFeeBps": 600,
       "rogueBrokerRejected": true,
       "rogueBrokerRpcError": "Fiber RPC [settle_invoice] (-32000): Invoice not found | Fiber RPC [settle_invoice] (-32000): Hash mismatch",
-      "detentionTicks": 2,
-      "detentionTotalCkb": 1,
-      "settleElapsedMs": 117,
-      "ckbReceiptTxHash": "0x0ac7e23da3c1e8d3eb2ddaefbf72a274ea9a97922f521380d0cb53a86a3ee2f0",
+      "detentionTicks": 3,
+      "detentionTotalCkb": 1.5,
+      "settleElapsedMs": 113,
+      "ckbReceiptTxHash": "0xbe1c3ef95a054dabe5286ccde1c062b3d86257070e1128e2ece971a30f29adc6",
       "ckbTxStatus": "committed",
       "sha256Valid": true,
       "sealNumber": "SL-DAL-505",
@@ -18,19 +18,19 @@
       "serverSawOnlyHashBeforeRelease": true
     },
     "doubleBrokerCaughtAtDock": {
-      "loadId": "NT-4401",
+      "loadId": "NT-4547",
       "payeeDot": "DOT-3910421",
       "wrongCarrierAtDoor": "DOT-7777777",
       "releaseRefusedHttpStatus": 400,
       "releaseRefusedError": "The last carrier check failed (DOT-7777777 at the door, payee DOT-3910421). Verify the right carrier before releasing the key.",
       "forgedKeyHttpStatus": 400,
-      "forgedKeyError": "Release key does not match load NT-4401: SHA256(key) is not the payment hash the dock published",
+      "forgedKeyError": "Release key does not match load NT-4547: SHA256(key) is not the payment hash the dock published",
       "rightCarrierVerified": true
     },
     "rejectedCargoCancelInvoice": {
-      "loadId": "NT-4771",
+      "loadId": "NT-4166",
       "status": "CANCELLED",
-      "cancelElapsedMs": 106,
+      "cancelElapsedMs": 121,
       "shipperTotalUnlockedCkb": 27
     },
     "insufficientLiquidityGraceful": {
@@ -38,52 +38,52 @@
       "code": "INSUFFICIENT_LIQUIDITY",
       "channelLabel": "Shipper -> Broker",
       "requiredCkb": 318.6,
-      "availableCkb": 83.22,
-      "shortfallCkb": 235.38
+      "availableCkb": 160.66,
+      "shortfallCkb": 157.94
     },
     "treasuryAndRebalance": {
-      "tipBlockNumber": 23414944,
+      "tipBlockNumber": 23415300,
       "wallets": [
         {
           "role": "shipper",
-          "onChainCkb": 9300,
+          "onChainCkb": 8654,
           "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvyrcmcyt44p05rkuz5t7gmng3dmwj2gmgvj3trd"
         },
         {
           "role": "broker",
-          "onChainCkb": 9400,
+          "onChainCkb": 9038,
           "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq04flmw93j8vnectp7e4jzx323289h5yws5vtfja"
         },
         {
           "role": "carrier",
-          "onChainCkb": 2311,
+          "onChainCkb": 659,
           "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq2yzvty2x0v4924rpvae4h3te69ysmt92g4e53vx"
         }
       ],
       "channels": [
         {
           "label": "Shipper -> Broker (Freight Hop 1)",
-          "localCkb": 83.22,
-          "remoteCkb": 279.68
+          "localCkb": 290.26,
+          "remoteCkb": 109.74
         },
         {
           "label": "Broker -> Carrier (Freight Hop 2)",
-          "localCkb": 94,
-          "remoteCkb": 271
+          "localCkb": 282,
+          "remoteCkb": 118
         },
         {
           "label": "Shipper -> Carrier (0% Detention Stream)",
-          "localCkb": 77.5,
-          "remoteCkb": 22.5
+          "localCkb": 76,
+          "remoteCkb": 24
         }
       ]
     },
     "carrierOwnNodeSettle": {
-      "loadId": "NT-4459",
+      "loadId": "NT-4451",
       "carrierNodeInvoiceStatus": "Paid",
-      "carrierNodeSettleMs": 125,
+      "carrierNodeSettleMs": 114,
       "settledVia": "own-node",
-      "ckbReceiptTxHash": "0x5831bf681be6ea23431794e7b3a9fed5808b80edeff4b12184e4f2e2cbf7074b"
+      "ckbReceiptTxHash": "0x8fafdf274a23cfef962067a80d38ce5d3ecbfc4ffab0bf0b4aad0c22cdcc6934"
     }
   }
 }

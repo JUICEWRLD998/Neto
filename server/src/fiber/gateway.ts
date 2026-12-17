@@ -139,6 +139,8 @@ async function waitFor<T>(
 const isReadyChannel = (c: FiberChannel) =>
   c.state?.state_name === "ChannelReady" || c.state?.state_name === "CHANNEL_READY";
 
+const isCkbChannel = (c: FiberChannel) => !c.funding_udt_type_script;
+
 export class LiveFiberGateway implements SettlementGateway {
   readonly mode = "LIVE_FIBER_TESTNET" as const;
   readonly engineLabel = "Live Fiber v0.10.1 Nodes (CKB Pudge Testnet)";
@@ -185,14 +187,16 @@ export class LiveFiberGateway implements SettlementGateway {
       this.broker.listChannels({}),
     ]);
 
+    // Each peer pair can hold both a CKB and a UDT channel. This flow settles in CKB, so only
+    // plain-CKB channels qualify; picking a UDT channel here breaks every CKB route.
     const sb = shipperChannels.channels.find(
-      (c) => isReadyChannel(c) && c.pubkey === this.brokerInfo.pubkey && c.is_public
+      (c) => isReadyChannel(c) && isCkbChannel(c) && c.pubkey === this.brokerInfo.pubkey && c.is_public
     );
     const bc = brokerChannels.channels.find(
-      (c) => isReadyChannel(c) && c.pubkey === this.carrierInfo.pubkey && c.is_public
+      (c) => isReadyChannel(c) && isCkbChannel(c) && c.pubkey === this.carrierInfo.pubkey && c.is_public
     );
     const sc = shipperChannels.channels.find(
-      (c) => isReadyChannel(c) && c.pubkey === this.carrierInfo.pubkey && !c.is_public
+      (c) => isReadyChannel(c) && isCkbChannel(c) && c.pubkey === this.carrierInfo.pubkey && !c.is_public
     );
 
     if (!sb || !bc || !sc || !sb.channel_outpoint || !bc.channel_outpoint || !sc.channel_outpoint) {

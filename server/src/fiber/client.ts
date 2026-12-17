@@ -33,6 +33,8 @@ export interface FiberChannel {
   channel_id: string;
   is_public: boolean;
   is_acceptor: boolean;
+  /** Set for UDT (stablecoin) channels; absent or null for plain CKB channels. */
+  funding_udt_type_script?: { code_hash: string; hash_type: string; args: string } | null;
   channel_outpoint: string | null;
   pubkey: string;
   state: {
