@@ -689,7 +689,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
 
                 <p className="text-[12px] text-[var(--text-muted)]">
                   {walletMode
-                    ? "The load starts as a draft. You connect a wallet and send the deposit from the load page, the dock registers its own release key, then you lock escrow. "
+                    ? "You connect your wallet and send the deposit on the next screen. The load starts as a draft, the dock registers its own release key, then you lock escrow. "
                     : asset === "nUSD"
                     ? "nUSD is a test stablecoin funded from Neto's test pool. The load starts as a draft. The dock registers its own release key, then you lock escrow. "
                     : "This server has no deposit address, so the load is funded from Neto's test pool. The load starts as a draft. The dock registers its own release key, then you lock escrow. "}

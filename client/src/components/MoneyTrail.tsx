@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { AlertTriangle, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { explorerTxUrl, formatAmount, shortAddress, shortHash } from "@/lib/utils";
+import { explorerTxUrl, formatAmount, shortAddress, shortHash, wasHoldExpired } from "@/lib/utils";
 import type { LoadRecord } from "@/types";
 
 interface MoneyTrailProps {
@@ -60,6 +60,7 @@ export function MoneyTrail({ load, isOwner, busy, onRetryPayout, onRetryRefund }
   const locked = load.status !== "DRAFT" && !!load.paymentHash;
   const settled = load.status === "SETTLED";
   const cancelled = load.status === "CANCELLED";
+  const expired = wasHoldExpired(load);
   const steps: Step[] = [];
 
   // 1. The deposit.
@@ -111,6 +112,8 @@ export function MoneyTrail({ load, isOwner, busy, onRetryPayout, onRetryRefund }
       ? load.settleElapsedMs != null
         ? `Released by the dock and settled in ${load.settleElapsedMs}ms${load.settledVia === "own-node" ? " on the carrier's own node" : ""}.`
         : "Released by the dock and settled."
+      : expired
+      ? "Not settled. The hold expired before the dock released the key, so the payment was cancelled."
       : cancelled
       ? "Not settled. The load was rejected or cancelled."
       : "Waits for the dock to release the key.",
@@ -167,12 +170,20 @@ export function MoneyTrail({ load, isOwner, busy, onRetryPayout, onRetryRefund }
         tone: "done",
         text: (
           <>
-            Returned to {shortAddress(f.funderAddress)} <TxLink hash={f.refundTx} url={f.refundExplorerUrl} />
+            {expired ? "Hold expired, returned to " : "Returned to "}
+            {shortAddress(f.funderAddress)} <TxLink hash={f.refundTx} url={f.refundExplorerUrl} />
           </>
         ),
       });
     } else {
-      steps.push({ id: "refund", label: "Shipper refund", tone: "wait", text: "Sending the on-chain refund to the address that paid." });
+      steps.push({
+        id: "refund",
+        label: "Shipper refund",
+        tone: "wait",
+        text: expired
+          ? "The hold expired. Sending the deposit back on chain to the address that paid."
+          : "Sending the on-chain refund to the address that paid.",
+      });
     }
   }
 

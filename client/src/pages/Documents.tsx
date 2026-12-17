@@ -5,7 +5,7 @@ import { ArrowLeft, FileSearch, Printer } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
+import { NOT_ON_CHAIN, cn } from "@/lib/utils";
 import { detentionTerms, fmtDateTime, fmtDuration, num, receiptForLoad } from "@/lib/docs";
 import type { LoadRecord, PodReceipt, SystemSnapshot } from "@/types";
 
@@ -212,7 +212,7 @@ function BillOfLading({ load }: { load: LoadRecord }) {
           <Field label="Ship from">{load.origin}</Field>
           <Field label="Deliver to">{load.destination}</Field>
           <Field label="Equipment">{load.equipment}</Field>
-          <Field label="Seal number">{seal ?? "Recorded at dock inspection"}</Field>
+          <Field label="Seal number">{seal ?? (load.status === "SETTLED" ? NOT_ON_CHAIN : "Recorded at dock inspection")}</Field>
         </Grid>
         <p className="mt-3 text-[11px] text-neutral-500">
           Commodity description, piece count and weight are not recorded by Neto. Write them on the paper copy if your shipper
@@ -268,18 +268,18 @@ function ProofOfDelivery({ load, receipt }: { load: LoadRecord; receipt: PodRece
           <Section title="Dock inspection">
             {load.inspection ? (
               <Grid>
-                <Field label="Seal number">{load.inspection.sealNumber}</Field>
-                <Field label="Reefer temperature">{load.inspection.reeferTempF}</Field>
-                <Field label="Inspector">{load.inspection.inspectorName}</Field>
+                <Field label="Seal number">{load.inspection.sealNumber || NOT_ON_CHAIN}</Field>
+                <Field label="Reefer temperature">{load.inspection.reeferTempF || NOT_ON_CHAIN}</Field>
+                <Field label="Inspector">{load.inspection.inspectorName || NOT_ON_CHAIN}</Field>
                 <Field label="Condition">{load.inspection.condition === "INTACT" ? "Intact" : "Damaged"}</Field>
                 <Field label="Inspected at">{fmtDateTime(load.inspection.inspectedAt)}</Field>
                 {load.inspection.notes && <Field label="Notes">{load.inspection.notes}</Field>}
               </Grid>
-            ) : receipt?.sealNumber ? (
+            ) : receipt ? (
               <Grid>
-                <Field label="Seal number">{receipt.sealNumber}</Field>
-                <Field label="Reefer temperature">{receipt.reeferTempF ?? "—"}</Field>
-                <Field label="Inspector">{receipt.inspectorName ?? "—"}</Field>
+                <Field label="Seal number">{receipt.sealNumber || NOT_ON_CHAIN}</Field>
+                <Field label="Reefer temperature">{receipt.reeferTempF || NOT_ON_CHAIN}</Field>
+                <Field label="Inspector">{receipt.inspectorName || NOT_ON_CHAIN}</Field>
               </Grid>
             ) : (
               <p className="text-[12.5px] text-neutral-600">No inspection record was captured for this load.</p>

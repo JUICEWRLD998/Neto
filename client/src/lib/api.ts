@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
+  AssistantStatus,
+  AssistantTurn,
   Asset,
   FmcsaRecord,
   FundingMode,
@@ -47,6 +49,25 @@ export function dockInviteUrl(loadId: string): string | null {
   const token = getToken(loadId, "dock");
   if (!token) return null;
   return `${window.location.origin}/dock/${encodeURIComponent(loadId)}#t=${token}`;
+}
+
+/** Link that opens this load on another device with owner access. The token rides in the fragment. */
+export function ownerRecoveryUrl(loadId: string): string | null {
+  const token = getToken(loadId, "owner");
+  if (!token) return null;
+  return `${window.location.origin}/live?load=${encodeURIComponent(loadId)}#o=${token}`;
+}
+
+/**
+ * Read #o=<owner token> from the address bar, keep it for this load, then strip the fragment.
+ * Same pattern as the dock invite. Returns true when a token was stored.
+ */
+export function ingestOwnerRecovery(loadId: string): boolean {
+  const m = window.location.hash.match(/(?:^#|&)o=([0-9a-fA-F]{16,128})/);
+  if (!m) return false;
+  setTokens(loadId, { owner: m[1].toLowerCase() });
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  return true;
 }
 
 /**
@@ -103,8 +124,8 @@ const CODE_MESSAGES: Record<string, string> = {
   ADMIN_REQUIRED: "Enter this server's admin key to manage webhooks.",
   RATE_LIMITED: "Too many loads were created from this network in the last hour. Try again later.",
   FUNDING_REQUIRED: "Fund this load first. Escrow can only be locked after Neto has verified the deposit.",
-  DEPOSIT_TOO_SMALL:
-    "That transaction sent less than the amount this load needs. Send the full amount to the deposit address.",
+  DEPOSIT_AMOUNT_MISMATCH:
+    "That transaction did not send the exact amount for this load. Send the exact amount shown, as one transfer. It belongs to this load only.",
   DEPOSIT_NOT_FOUND:
     "That transaction did not send CKB to Neto's deposit address. Check the hash and the address you paid.",
   DEPOSIT_ALREADY_USED: "That transaction already funds another load. Send a new deposit for this one.",
@@ -114,7 +135,14 @@ const CODE_MESSAGES: Record<string, string> = {
     "Add the carrier's payout address (starts with ckt1). Neto pays the carrier there on chain when the load settles.",
   POOL_FUNDING_DISABLED:
     "Pool funding is switched off on this server. Create the load with wallet funding.",
+  ASSISTANT_DISABLED: "The assistant is not switched on for this server.",
+  ASSISTANT_UPSTREAM: "The assistant could not get an answer just now. Try again in a moment.",
 };
+
+/** For these codes the server's own sentence is more specific than ours (it names the exact amount). */
+const SERVER_TEXT_FIRST = new Set(["DEPOSIT_AMOUNT_MISMATCH"]);
+
+const ASSISTANT_RATE_LIMITED = "You have asked a lot of questions. Wait a few minutes and ask again.";
 
 export class NetoApiError extends Error {
   readonly status: number;
@@ -159,11 +187,12 @@ async function postRaw(
   }
   if (!res.ok) {
     const code = typeof data.code === "string" ? data.code : null;
+    const serverText = typeof data.error === "string" && data.error ? data.error : null;
     const message =
+      (code && SERVER_TEXT_FIRST.has(code) && serverText) ||
       (code && CODE_MESSAGES[code]) ||
-      (typeof data.error === "string"
-        ? data.error
-        : `API request failed (${res.status}). Check that the Neto server is running.`);
+      serverText ||
+      `API request failed (${res.status}). Check that the Neto server is running.`;
     throw new NetoApiError(message, res.status, code);
   }
   return { status: res.status, data };
@@ -264,6 +293,23 @@ export const netoApi = {
     const { status, data } = await postRaw(`/api/loads/${id}/funding`, { txHash }, ownerAuth(id));
     if (status === 202) return { pending: true };
     return { pending: false, ...(data as LoadResponse) };
+  },
+  getAssistantStatus: () => getJson<AssistantStatus>("/api/assistant/status"),
+  /** Read-only assistant. Sends at most the last 6 turns. It cannot act on a load. */
+  askAssistant: async (message: string, history: AssistantTurn[], loadId?: string): Promise<string> => {
+    try {
+      const res = await postJson<{ reply: string }>("/api/assistant", {
+        message,
+        history: history.slice(-6),
+        ...(loadId ? { loadId } : {}),
+      });
+      return res.reply;
+    } catch (err) {
+      if (err instanceof NetoApiError && err.code === "RATE_LIMITED") {
+        throw new NetoApiError(ASSISTANT_RATE_LIMITED, err.status, err.code);
+      }
+      throw err;
+    }
   },
   /** Owner token. Cancels a draft; a funded one is refunded on chain to the address that paid. */
   cancelLoad: (id: string) => postJson<LoadResponse>(`/api/loads/${id}/cancel`, {}, ownerAuth(id)),

@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { Asset } from "@/types";
+import type { Asset, LoadRecord } from "@/types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -65,3 +65,21 @@ export const isTxHash = (value: string): boolean => /^0x[0-9a-fA-F]{64}$/.test(v
 export function shortAddress(address: string | null | undefined): string {
   return shortHash(address, 10, 6);
 }
+
+/** Shown where a field exists in the server's record but a compact on-chain receipt does not store it. */
+export const NOT_ON_CHAIN = "Not on chain";
+
+/** "22h 41m", "41m", or "under a minute". Null once the time has passed. */
+export function formatHoldCountdown(expiresAtIso: string, now: number): string | null {
+  const ms = Date.parse(expiresAtIso) - now;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const totalMin = Math.floor(ms / 60_000);
+  if (totalMin < 1) return "under a minute";
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+/** True when the server cancelled this load because nobody released the key before the hold ran out. */
+export const wasHoldExpired = (load: LoadRecord): boolean =>
+  load.status === "CANCELLED" && load.events.some((e) => e.title.startsWith("Hold expired"));

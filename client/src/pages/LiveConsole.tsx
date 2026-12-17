@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  KeyRound,
   Loader2,
   Lock,
   ShieldCheck,
@@ -23,8 +24,16 @@ import { MoneyTrail } from "@/components/MoneyTrail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { dockInviteUrl, getToken, netoApi } from "@/lib/api";
-import { CUSTODY_SENTENCE, cn, explorerTxUrl, formatAmount, shortHash } from "@/lib/utils";
+import { dockInviteUrl, getToken, ingestOwnerRecovery, netoApi, ownerRecoveryUrl } from "@/lib/api";
+import {
+  CUSTODY_SENTENCE,
+  cn,
+  explorerTxUrl,
+  formatAmount,
+  formatHoldCountdown,
+  shortHash,
+  wasHoldExpired,
+} from "@/lib/utils";
 import type { LoadRecord, LoadStatus, SystemSnapshot } from "@/types";
 
 // The wallet connector is large. It only downloads when a wallet-funded draft is open.
@@ -87,6 +96,20 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
   const [confirmCancel, setConfirmCancel] = useState(false);
 
   const reduceMotion = useReducedMotion();
+
+  // A recovery link (#o=<owner token>) stores the token for this load and strips the fragment.
+  const [, setTokenTick] = useState(0);
+  const loadParam = searchParams.get("load");
+  useEffect(() => {
+    if (loadParam && ingestOwnerRecovery(loadParam)) setTokenTick((n) => n + 1);
+  }, [loadParam]);
+
+  // Drives the hold countdown. It only shows hours and minutes, so a slow tick is enough.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     if (!ownNodeOpen) return;
@@ -166,6 +189,10 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
   const canLock = isOwner && dockReady && fundingOk;
   const draftHeading = !fundingOk ? "Fund this load" : !dockReady ? "Waiting for the dock" : "Ready to lock escrow";
   const hashH = load.paymentHash ?? load.dockHash;
+  const recoveryUrl = isOwner ? ownerRecoveryUrl(load.id) : null;
+  const holdLeft = inFlight && load.holdExpiresAt ? formatHoldCountdown(load.holdExpiresAt, now) : null;
+  const holdDue = inFlight && !!load.holdExpiresAt && holdLeft === null;
+  const expiredCancel = wasHoldExpired(load);
 
   const passportDot = /DOT-?(\d{5,8})/i.exec(load.carrierName ?? "")?.[1] ?? null;
 
@@ -505,6 +532,22 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                     </div>
                   )}
 
+                  {load.holdExpiresAt && (
+                    <div className="flex items-start gap-2.5 rounded-[8px] border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-3 text-[13px] text-[var(--status-warning-text)]">
+                      <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+                      <div className="space-y-0.5">
+                        <div className="font-medium tabular-nums" role="timer">
+                          {holdLeft ? `Hold expires in ${holdLeft}` : "The hold has run out"}
+                        </div>
+                        <p className="text-[12px]">
+                          {holdDue
+                            ? "Neto is cancelling the payment now and refunding the deposit."
+                            : "If the dock has not released the key by then, Neto cancels the payment and refunds the deposit."}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="space-y-2.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="text-[13px] font-medium text-[var(--text-primary)]">
@@ -616,7 +659,12 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
 
               {load.status === "CANCELLED" && (
                 <div className="text-[14px] text-[var(--text-secondary)]">
-                  {load.cancelElapsedMs != null ? (
+                  {expiredCancel ? (
+                    <>
+                      The hold expired. Nobody released the key in time, so Neto cancelled the payment
+                      {walletFunded && load.funding ? " and refunds the deposit on chain to the address that paid" : ""}.
+                    </>
+                  ) : load.cancelElapsedMs != null ? (
                     <>
                       Cargo rejected at dock. Shipper escrow ({formatAmount(load.shipperTotalCkb, load.asset)})
                       unlocked in{" "}
@@ -625,7 +673,8 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                   ) : (
                     "Draft cancelled before escrow was locked."
                   )}
-                  {walletFunded && load.funding && " The deposit goes back on chain to the address that paid, see the money trail."}
+                  {walletFunded && load.funding && !expiredCancel && " The deposit goes back on chain to the address that paid, see the money trail."}
+                  {walletFunded && load.funding && expiredCancel && " See the money trail for the refund."}
                 </div>
               )}
             </CardContent>
@@ -864,6 +913,28 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
               </div>
             </CardContent>
           </Card>
+
+          {recoveryUrl && (
+            <Card>
+              <CardHeader>
+                <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">Open on another device</h2>
+              </CardHeader>
+              <CardContent className="space-y-3 text-[13px] text-[var(--text-secondary)]">
+                <p>
+                  This link gives owner access to this load, so you can fund, lock or cancel it from another
+                  device. Keep it private. Anyone who has it can act as the owner.
+                </p>
+                <Button size="sm" variant="secondary" onClick={() => copyValue("recovery", recoveryUrl)}>
+                  {copiedId === "recovery" ? (
+                    <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
+                  ) : (
+                    <KeyRound className="h-3.5 w-3.5" />
+                  )}
+                  {copiedId === "recovery" ? "Copied" : "Copy recovery link"}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
 
           <div className="space-y-2.5">
             <div className="flex items-center justify-between px-1">

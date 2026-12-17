@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Check, CheckCircle2, Copy, ExternalLink, Loader2, Wallet } from "lucide-react";
 import { ccc } from "@ckb-ccc/connector-react";
 import { Button } from "@/components/ui/button";
@@ -83,11 +83,18 @@ function FundBody({ load, deposit, isOwner, onSnapshot }: FundPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [manualHash, setManualHash] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"address" | "amount" | null>(null);
   const run = useRef(0);
 
-  const required = load.fundingRequiredCkb;
-  const requiredShannons = ccc.fixedPointFrom(String(required));
+  // The deposit is checked to the shannon, so the transfer is built from the exact bigint and never from a rounded number.
+  const exactCkb = load.fundingRequiredCkbExact;
+  const requiredShannons = useMemo(() => {
+    try {
+      return load.fundingRequiredShannons ? BigInt(load.fundingRequiredShannons) : null;
+    } catch {
+      return null;
+    }
+  }, [load.fundingRequiredShannons]);
 
   const refreshAccount = useCallback(async () => {
     if (!signer) {
@@ -151,7 +158,7 @@ function FundBody({ load, deposit, isOwner, onSnapshot }: FundPanelProps) {
   }, [load.id, verify]);
 
   const fund = async () => {
-    if (!signer || !deposit) return;
+    if (!signer || !deposit || requiredShannons === null) return;
     setPhase("sending");
     setError(null);
     try {
@@ -174,15 +181,14 @@ function FundBody({ load, deposit, isOwner, onSnapshot }: FundPanelProps) {
     }
   };
 
-  const copyAddress = () => {
-    if (!deposit) return;
-    void navigator.clipboard?.writeText(deposit.address);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+  const copy = (which: "address" | "amount", text: string) => {
+    void navigator.clipboard?.writeText(text);
+    setCopied(which);
+    setTimeout(() => setCopied((cur) => (cur === which ? null : cur)), 1600);
   };
 
   const busy = phase === "sending" || phase === "verifying";
-  const lowBalance = !!account && account.balance < requiredShannons;
+  const lowBalance = !!account && requiredShannons !== null && account.balance < requiredShannons;
   const manualOk = isTxHash(manualHash);
 
   if (!deposit) {
@@ -194,15 +200,30 @@ function FundBody({ load, deposit, isOwner, onSnapshot }: FundPanelProps) {
     );
   }
 
+  if (!exactCkb || requiredShannons === null) {
+    return (
+      <div className="rounded-[8px] border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-3 text-[13px] text-[var(--status-warning-text)]">
+        This server did not send the exact deposit amount for this load, so a wallet deposit cannot be built. Reload the
+        page, or ask the operator to update the server.
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="space-y-1">
         <div className="text-[13px] text-[var(--text-secondary)]">Send exactly</div>
-        <div className="text-[22px] font-semibold tabular-nums tracking-[-0.02em] text-[var(--text-primary)]">
-          {required.toLocaleString("en-US")} CKB
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="text-[22px] font-semibold tabular-nums tracking-[-0.02em] text-[var(--text-primary)]">
+            {exactCkb} CKB
+          </div>
+          <Button size="sm" variant="secondary" onClick={() => copy("amount", exactCkb)} aria-label="Copy exact amount">
+            {copied === "amount" ? <Check className="h-3.5 w-3.5 text-[var(--status-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied === "amount" ? "Copied" : "Copy"}
+          </Button>
         </div>
         <p className="text-[12px] text-[var(--text-muted)]">
-          The escrow total rounded up, plus 1 CKB for the network. Testnet only.
+          This exact amount is unique to this load. Send it as one transfer. Testnet only.
         </p>
       </div>
 
@@ -212,9 +233,14 @@ function FundBody({ load, deposit, isOwner, onSnapshot }: FundPanelProps) {
           <code className="min-w-0 flex-1 break-all rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-[12px] text-[var(--text-primary)]">
             {deposit.address}
           </code>
-          <Button size="sm" variant="secondary" onClick={copyAddress} aria-label="Copy deposit address">
-            {copied ? <Check className="h-3.5 w-3.5 text-[var(--status-success)]" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? "Copied" : "Copy"}
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => copy("address", deposit.address)}
+            aria-label="Copy deposit address"
+          >
+            {copied === "address" ? <Check className="h-3.5 w-3.5 text-[var(--status-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied === "address" ? "Copied" : "Copy"}
           </Button>
         </div>
       </div>
@@ -265,7 +291,7 @@ function FundBody({ load, deposit, isOwner, onSnapshot }: FundPanelProps) {
                 ) : (
                   <Wallet className="h-4 w-4" />
                 )}
-                {phase === "sending" ? "Confirm in your wallet…" : `Fund ${required.toLocaleString("en-US")} CKB`}
+                {phase === "sending" ? "Confirm in your wallet…" : `Fund ${exactCkb} CKB`}
               </Button>
             )}
           </div>
@@ -309,8 +335,8 @@ function FundBody({ load, deposit, isOwner, onSnapshot }: FundPanelProps) {
           </summary>
           <div className="mt-2.5 space-y-2">
             <p className="text-[12px] text-[var(--text-muted)]">
-              Send the amount above to the deposit address from any CKB testnet wallet. Neto reads the transaction on
-              chain and refunds the address that paid if the load is rejected.
+              Send the exact amount above to the deposit address from any CKB testnet wallet, as one transfer. Neto reads
+              the transaction on chain and refunds the address that paid if the load is rejected.
             </p>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input

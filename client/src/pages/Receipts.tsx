@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
-import { formatAmount, shortHash } from "@/lib/utils";
+import { NOT_ON_CHAIN, formatAmount, shortHash } from "@/lib/utils";
 import type { Asset, PodReceipt, SystemSnapshot, VerifiedOnChainPodCell } from "@/types";
 
 interface ReceiptsProps {
@@ -117,6 +117,9 @@ export function Receipts({ snapshot }: ReceiptsProps) {
   const openPrintableCertificate = (r: PodReceipt) => {
     const w = window.open("", "_blank", "width=820,height=900");
     if (!w) return;
+    const inspection = [r.sealNumber, r.reeferTempF, r.inspectorName].some(Boolean)
+      ? [r.sealNumber, r.reeferTempF, r.inspectorName].map((v) => v || NOT_ON_CHAIN).join(" · ")
+      : NOT_ON_CHAIN;
     w.document.write(`<!doctype html><html><head><title>FMCSA 49 CFR 371.3 Certificate · ${r.loadId}</title>
 <style>
 body{font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;padding:40px;max-width:720px;margin:auto;line-height:1.5}
@@ -136,7 +139,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
   <tr><td>Broker hop fee (${(r.brokerFeeBps / 100).toFixed(1)}%)</td><td><strong>${r.brokerFeeCkb} ${r.asset}</strong></td></tr>
   <tr><td>Carrier net paid</td><td><strong>${r.carrierNetCkb} ${r.asset}</strong></td></tr>
   <tr><td>Dock detention (${r.detentionTicks} ticks, 0% skim)</td><td><strong>${r.detentionTotalCkb} ${r.asset}</strong></td></tr>
-  ${r.sealNumber ? `<tr><td>Dock inspection</td><td>${r.sealNumber} · ${r.reeferTempF ?? ""} · ${r.inspectorName ?? ""}</td></tr>` : ""}
+  <tr><td>Dock inspection</td><td>${inspection}</td></tr>
   <tr><td>Settled at (UTC)</td><td>${r.settledAt}</td></tr>
 </table>
 <div class="mono">
@@ -271,6 +274,20 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
                       {shortHash(onChainResult.cell.recomputedHash, 10, 6)}
                     </code>
                   </div>
+                  {(
+                    [
+                      ["Seal number", onChainResult.cell.payload.sealNumber],
+                      ["Temperature", onChainResult.cell.payload.reeferTempF],
+                      ["Inspector", onChainResult.cell.payload.inspectorName],
+                    ] as const
+                  ).map(([label, value]) => (
+                    <div key={label} className="flex justify-between text-[var(--text-secondary)]">
+                      <span>{label}</span>
+                      <span className={value ? "text-[var(--text-primary)]" : "text-[var(--text-muted)]"}>
+                        {value || NOT_ON_CHAIN}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
@@ -389,14 +406,12 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
                       </button>
                     </div>
                   ))}
-                  {r.sealNumber && (
-                    <div className="flex justify-between border-t border-[var(--border-default)] pt-2 text-[var(--text-secondary)]">
-                      <span>Inspection</span>
-                      <span className="text-[var(--text-primary)]">
-                        {r.sealNumber} · {r.reeferTempF ?? "OK"}
-                      </span>
-                    </div>
-                  )}
+                  <div className="flex justify-between gap-3 border-t border-[var(--border-default)] pt-2 text-[var(--text-secondary)]">
+                    <span>Inspection</span>
+                    <span className="text-right text-[var(--text-primary)]">
+                      {r.sealNumber ? `${r.sealNumber} · ${r.reeferTempF || NOT_ON_CHAIN}` : NOT_ON_CHAIN}
+                    </span>
+                  </div>
                 </div>
               </CardContent>
             </Card>

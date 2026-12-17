@@ -119,8 +119,14 @@ export interface LoadRecord {
   settledVia?: "hosted-node" | "own-node" | null;
   /** "wallet": the shipper sends CKB to Neto's deposit address. "pool": Neto's test pool pays (nUSD, old loads). */
   fundingMode: FundingMode;
-  /** What a wallet load needs: the escrow total rounded up, plus 1 CKB network buffer. */
+  /** What a wallet load needs, rounded up to whole CKB. For display only: send fundingRequiredShannons. */
   fundingRequiredCkb: number;
+  /** The exact deposit in shannons (a decimal string, 1 CKB = 100000000). Null for pool loads. Send exactly this. */
+  fundingRequiredShannons: string | null;
+  /** The same amount with exactly 8 decimals, for example "109.00004819". Null for pool loads. */
+  fundingRequiredCkbExact: string | null;
+  /** ISO time when an unreleased hold is cancelled and refunded. Null before the lock and for finished loads. */
+  holdExpiresAt: string | null;
   /** Null until a deposit is verified. */
   funding: FundingRecord | null;
   createdAt: string;
@@ -212,6 +218,10 @@ export interface VerifiedOnChainPodCell {
     paymentHash: string;
     preimage: string;
     podHash?: string;
+    /** Compact receipts do not store these on chain: the server sends null and the page says "Not on chain". */
+    sealNumber?: string | null;
+    reeferTempF?: string | null;
+    inspectorName?: string | null;
     shipperPaidCkb: number;
     brokerFeeCkb: number;
     brokerFeeBps: number;
@@ -294,6 +304,16 @@ export interface PassportData {
     detentionTotalCkb: number;
     sealNumber?: string;
   }[];
+}
+
+export interface AssistantStatus {
+  enabled: boolean;
+  model: string;
+}
+
+export interface AssistantTurn {
+  role: "user" | "assistant";
+  content: string;
 }
 
 export interface WebhookRecord {

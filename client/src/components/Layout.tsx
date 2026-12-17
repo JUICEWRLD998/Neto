@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { Suspense, lazy, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   Activity,
@@ -17,6 +17,9 @@ import { NetoMark } from "@/components/NetoMark";
 import { useTheme } from "@/lib/theme";
 import type { SystemSnapshot } from "@/types";
 import { cn } from "@/lib/utils";
+
+// The assistant is its own chunk: it downloads after the page paints, so the main bundle barely grows.
+const AssistantChat = lazy(() => import("@/components/AssistantChat"));
 
 interface LayoutProps {
   children: ReactNode;
@@ -75,7 +78,40 @@ function SideLink({
   );
 }
 
-export function Layout({ children, snapshot, connected, apiError, onRetry }: LayoutProps) {
+/** The load the user is looking at, when the route is a load console or a load's documents. */
+function currentLoadId(pathname: string, search: string, snapshot: SystemSnapshot | null): string | undefined {
+  if (!snapshot || snapshot.loads.length === 0) return undefined;
+  const has = (id: string | null | undefined): id is string => !!id && snapshot.loads.some((l) => l.id === id);
+  if (pathname === "/live") {
+    const wanted = new URLSearchParams(search).get("load");
+    if (has(wanted)) return wanted;
+    return has(snapshot.activeLoadId) ? snapshot.activeLoadId : snapshot.loads[0].id;
+  }
+  const docs = /^\/docs\/([^/]+)/.exec(pathname);
+  if (docs) {
+    const id = decodeURIComponent(docs[1]);
+    return has(id) ? id : undefined;
+  }
+  return undefined;
+}
+
+export function Layout(props: LayoutProps) {
+  const { pathname, search } = useLocation();
+  // Everywhere except the phone pages for the dock and the carrier.
+  const showAssistant = !pathname.startsWith("/dock/") && !pathname.startsWith("/claim/");
+  return (
+    <>
+      <LayoutShell {...props} />
+      {showAssistant && (
+        <Suspense fallback={null}>
+          <AssistantChat loadId={currentLoadId(pathname, search, props.snapshot)} />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
+function LayoutShell({ children, snapshot, connected, apiError, onRetry }: LayoutProps) {
   const { pathname } = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { theme, toggleTheme } = useTheme();
