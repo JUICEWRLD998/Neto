@@ -13,6 +13,7 @@
     "@ckb-ccc/connector-react": "^2.3.2",
     "@fontsource/wix-madefor-display": "^5.3.1",
     "@fontsource/wix-madefor-text": "^5.3.1",
+    "buffer": "^6.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.475.0",
