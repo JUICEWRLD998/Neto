@@ -8,9 +8,24 @@ import { NetoDatabase } from "../src/db.js";
 import { ConsigneeVault } from "../src/domain/consignee-vault.js";
 import { detentionDemoMapping, NetoCoordinator } from "../src/engine.js";
 import { SandboxReplayGateway } from "../src/fiber/gateway.js";
-import { lookupCarrier, mapQcMobile } from "../src/fmcsa.js";
+import { clearFmcsaCache, lookupCarrier, mapQcMobile } from "../src/fmcsa.js";
 import { buildPassport } from "../src/passport.js";
 import { signPayload, validateWebhookUrl, verifySignature, WebhookService } from "../src/webhooks.js";
+
+const PARTIES = {
+  shipperName: "Test Shipper",
+  brokerName: "Test Broker",
+  carrierName: "Test Carrier (DOT-3910421)",
+  dockName: "Test Dock",
+};
+const TEST_LOAD = {
+  ...PARTIES,
+  origin: "Chicago, IL",
+  destination: "Atlanta, GA",
+  equipment: "53' Reefer",
+  carrierNetCkb: 100,
+  brokerFeeBps: 800,
+};
 
 function makeTempDb(): NetoDatabase {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neto-test-"));
@@ -26,16 +41,13 @@ async function makeCoord() {
 }
 
 describe("FMCSA lookup", () => {
-  it("uses the labelled demo directory without a web key and never claims FMCSA", async () => {
+  it("answers UNVERIFIED without a web key and invents nothing", async () => {
     delete process.env.FMCSA_WEBKEY;
-    const ok = await lookupCarrier("DOT-3910421");
-    assert.equal(ok.authority, "ACTIVE");
-    assert.equal(ok.legalName, "Kofi Haulage LLC");
-    assert.equal(ok.source, "DEMO_DIRECTORY");
-    assert.equal((await lookupCarrier("1034992")).authority, "INACTIVE");
-    const nf = await lookupCarrier("9999999");
-    assert.equal(nf.authority, "NOT_FOUND");
-    assert.equal(nf.source, "DEMO_DIRECTORY");
+    const r = await lookupCarrier("DOT-3910421");
+    assert.equal(r.authority, "UNVERIFIED");
+    assert.equal(r.source, "NOT_CONFIGURED");
+    assert.equal(r.legalName, null);
+    assert.equal(r.mc, null);
   });
 
   it("maps QCMobile bodies", () => {
@@ -48,34 +60,36 @@ describe("FMCSA lookup", () => {
   });
 
   it("refuses release when FMCSA says INACTIVE, even if the DOT matches the payee", async () => {
-    const coord = await makeCoord();
-    const load = coord.createLoad({
-      origin: "A",
-      destination: "B",
-      equipment: "53' Reefer",
-      carrierName: "Redline Freight Co (DOT-1034992)",
-      carrierNetCkb: 50,
-      brokerFeeBps: 800,
-    });
-    const dock = ConsigneeVault.generateDockKey();
-    await coord.dispatchAndLock(load.id, dock.paymentHash);
-    const checked = await coord.checkCarrierAtDock(load.id, "DOT-1034992");
-    assert.equal(checked.carrierCheck?.match, true);
-    assert.equal(checked.carrierCheck?.fmcsa?.authority, "INACTIVE");
-    await assert.rejects(() => coord.revealPodAndSettle(load.id, dock.preimage), /INACTIVE/);
-    coord.shutdown();
+    clearFmcsaCache();
+    const realFetch = globalThis.fetch;
+    process.env.FMCSA_WEBKEY = "test-key";
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ content: { carrier: { allowedToOperate: "N", legalName: "REVOKED CO" } } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch;
+    try {
+      const coord = await makeCoord();
+      const load = coord.createLoad({ ...TEST_LOAD, carrierName: "Revoked Co (DOT-1034992)", carrierNetCkb: 50 });
+      const dock = ConsigneeVault.generateDockKey();
+      await coord.dispatchAndLock(load.id, dock.paymentHash);
+      const checked = await coord.checkCarrierAtDock(load.id, "DOT-1034992");
+      assert.equal(checked.carrierCheck?.match, true);
+      assert.equal(checked.carrierCheck?.fmcsa?.authority, "INACTIVE");
+      assert.equal(checked.carrierCheck?.fmcsa?.source, "FMCSA_QCMOBILE");
+      await assert.rejects(() => coord.revealPodAndSettle(load.id, dock.preimage), /INACTIVE/);
+      coord.shutdown();
+    } finally {
+      globalThis.fetch = realFetch;
+      delete process.env.FMCSA_WEBKEY;
+      clearFmcsaCache();
+    }
   });
 
-  it("does not block on NOT_FOUND from the demo directory", async () => {
+  it("does not block release when FMCSA is not configured", async () => {
+    delete process.env.FMCSA_WEBKEY;
     const coord = await makeCoord();
-    const load = coord.createLoad({
-      origin: "A",
-      destination: "B",
-      equipment: "53' Reefer",
-      carrierName: "Unlisted Haul (DOT-5550001)",
-      carrierNetCkb: 50,
-      brokerFeeBps: 800,
-    });
+    const load = coord.createLoad({ ...TEST_LOAD, carrierName: "Unlisted Haul (DOT-5550001)", carrierNetCkb: 50 });
     const dock = ConsigneeVault.generateDockKey();
     await coord.dispatchAndLock(load.id, dock.paymentHash);
     await coord.checkCarrierAtDock(load.id, "DOT-5550001");
@@ -149,10 +163,11 @@ describe("Webhooks", () => {
       const coord = await makeCoord();
       await coord.webhooks.create(`http://127.0.0.1:${port}/ok`);
       await coord.webhooks.create("http://127.0.0.1:1/dead");
+      const L = coord.createLoad(TEST_LOAD).id;
       const dock = ConsigneeVault.generateDockKey();
-      await coord.dispatchAndLock("NT-4091", dock.paymentHash);
-      await coord.checkCarrierAtDock("NT-4091", "DOT-3910421");
-      const settled = await coord.revealPodAndSettle("NT-4091", dock.preimage);
+      await coord.dispatchAndLock(L, dock.paymentHash);
+      await coord.checkCarrierAtDock(L, "DOT-3910421");
+      const settled = await coord.revealPodAndSettle(L, dock.preimage);
       assert.equal(settled.status, "SETTLED");
       await new Promise((r) => setTimeout(r, 300));
       assert.deepEqual(events, ["load.settled"]);
@@ -167,10 +182,11 @@ describe("Webhooks", () => {
 describe("Passport", () => {
   it("counts only non-simulated receipts of loads paid to that DOT", async () => {
     const coord = await makeCoord();
+    const L = coord.createLoad(TEST_LOAD).id;
     const dock = ConsigneeVault.generateDockKey();
-    await coord.dispatchAndLock("NT-4091", dock.paymentHash);
-    await coord.checkCarrierAtDock("NT-4091", "DOT-3910421");
-    await coord.revealPodAndSettle("NT-4091", dock.preimage);
+    await coord.dispatchAndLock(L, dock.paymentHash);
+    await coord.checkCarrierAtDock(L, "DOT-3910421");
+    await coord.revealPodAndSettle(L, dock.preimage);
     const { loads, receipts } = coord.getPassportSource();
 
     // sandbox minter produces SIMULATED_P1_STUB receipts, which must not count
@@ -183,7 +199,7 @@ describe("Passport", () => {
     assert.equal(p.totalFreightCkb, 100);
     assert.equal(p.ownNodeSettles, 0);
     assert.ok(p.avgSettleMs !== null);
-    assert.equal(p.legalName, "Kofi Haulage LLC");
+    assert.equal(p.legalName, "Test Carrier");
 
     const other = buildPassport("DOT-7777777", loads, real, null);
     assert.equal(other.loadsDelivered, 0);
@@ -194,17 +210,18 @@ describe("Passport", () => {
 });
 
 describe("Load creation inputs", () => {
-  it("maps real-world detention terms onto the demo clock", () => {
-    // 2h free = 5s demo; $60/h = $1/min tick = 1/15 CKB
-    assert.deepEqual(detentionDemoMapping(2, 60), { freeTimeSec: 5, detentionRateCkbPerTick: 0.0667 });
+  it("maps real detention terms onto the testnet clock", () => {
+    // 2h free = 5s on the testnet clock; 60 CKB per hour = 1 CKB per one-minute tick
+    assert.deepEqual(detentionDemoMapping(2, 60), { freeTimeSec: 5, detentionRateCkbPerTick: 1 });
     assert.deepEqual(detentionDemoMapping(), {});
     assert.throws(() => detentionDemoMapping(-1), /detentionFreeHours/);
-    assert.throws(() => detentionDemoMapping(2, 0), /detentionRateUsdPerHour/);
+    assert.throws(() => detentionDemoMapping(2, 0), /detentionRateCkbPerHour/);
   });
 
   it("stores carrierAddress and applies the mapping on createLoad", async () => {
     const coord = await makeCoord();
     const load = coord.createLoad({
+      ...PARTIES,
       origin: "A",
       destination: "B",
       equipment: "Dry van",
@@ -212,7 +229,7 @@ describe("Load creation inputs", () => {
       brokerFeeBps: 800,
       carrierAddress: "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqf0",
       detentionFreeHours: 4,
-      detentionRateUsdPerHour: 90,
+      detentionRateCkbPerHour: 6,
     });
     assert.equal(load.carrierAddress?.startsWith("ckt1"), true);
     assert.equal(load.freeTimeTotalSec, 10);

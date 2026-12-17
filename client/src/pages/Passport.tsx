@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { netoApi } from "@/lib/api";
-import { formatCkb, formatUsd, shortHash } from "@/lib/utils";
+import { formatCkb, shortHash } from "@/lib/utils";
 import type { PassportData, SystemSnapshot } from "@/types";
 
 function formatDuration(ms: number | null): string {
@@ -26,7 +26,7 @@ function formatDuration(ms: number | null): string {
   return `${(m / 60).toFixed(1)} h`;
 }
 
-function authorityBadge(a: "ACTIVE" | "INACTIVE" | "NOT_FOUND" | undefined) {
+function authorityBadge(a: "ACTIVE" | "INACTIVE" | "NOT_FOUND" | "UNVERIFIED" | undefined) {
   if (a === "ACTIVE") {
     return (
       <Badge variant="settled">
@@ -37,6 +37,7 @@ function authorityBadge(a: "ACTIVE" | "INACTIVE" | "NOT_FOUND" | undefined) {
   }
   if (a === "INACTIVE") return <Badge variant="rejected">FMCSA authority inactive</Badge>;
   if (a === "NOT_FOUND") return <Badge variant="detention">Not found in FMCSA</Badge>;
+  if (a === "UNVERIFIED") return <Badge variant="neutral">FMCSA not checked</Badge>;
   return <Badge variant="neutral">FMCSA status unavailable</Badge>;
 }
 
@@ -71,7 +72,6 @@ export function Passport({ snapshot }: { snapshot: SystemSnapshot | null }) {
   const [error, setError] = useState<string | null>(null);
   const [lookup, setLookup] = useState("");
   const [copied, setCopied] = useState(false);
-  const usd = snapshot?.usdPerCkb ?? 15;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -105,7 +105,7 @@ export function Passport({ snapshot }: { snapshot: SystemSnapshot | null }) {
     }
   };
 
-  const demoSource = data?.fmcsa?.source === "DEMO_DIRECTORY";
+  const notConfigured = data?.fmcsa?.source === "NOT_CONFIGURED";
   const name = data?.legalName ?? data?.fmcsa?.legalName ?? null;
 
   return (
@@ -131,8 +131,8 @@ export function Passport({ snapshot }: { snapshot: SystemSnapshot | null }) {
               {data?.fmcsa && (
                 <p className="text-[12px] text-[var(--text-muted)]">
                   Source:{" "}
-                  {demoSource
-                    ? "Demo directory: set FMCSA_WEBKEY for live FMCSA data"
+                  {notConfigured
+                    ? "FMCSA lookup is not connected on this server (needs an FMCSA web key)"
                     : "FMCSA QCMobile"}
                   {" · checked "}
                   {new Date(data.fmcsa.checkedAt).toLocaleString()}
@@ -197,13 +197,11 @@ export function Passport({ snapshot }: { snapshot: SystemSnapshot | null }) {
             <Stat label="Loads delivered" value={String(data?.loadsDelivered ?? 0)} />
             <Stat
               label="Freight paid"
-              value={formatUsd(data?.totalFreightCkb ?? 0, usd)}
-              sub={`${formatCkb(data?.totalFreightCkb ?? 0)} at testnet scale ($${usd}/CKB)`}
+              value={formatCkb(data?.totalFreightCkb ?? 0)}
             />
             <Stat
               label="Detention earned"
               value={formatCkb(data?.detentionEarnedCkb ?? 0)}
-              sub={formatUsd(data?.detentionEarnedCkb ?? 0, usd)}
             />
             <Stat label="Avg settle time" value={formatDuration(data?.avgSettleMs ?? null)} />
             <Stat
@@ -306,7 +304,7 @@ export function Passport({ snapshot }: { snapshot: SystemSnapshot | null }) {
               <li>Confirm SHA256(R) equals the payment hash H stored in the cell.</li>
             </ol>
             <p className="text-[12px] text-[var(--text-muted)]">
-              Amounts are testnet CKB shown at ${usd}/CKB for scale. No real freight money moved.
+              Amounts are testnet CKB on Pudge. No mainnet money has moved yet.
             </p>
           </CardContent>
         </Card>

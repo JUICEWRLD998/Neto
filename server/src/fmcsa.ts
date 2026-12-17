@@ -3,16 +3,6 @@ import type { FmcsaRecord } from "./types.js";
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const TIMEOUT_MS = 5000;
 
-/**
- * Demo directory used only when FMCSA_WEBKEY is not set. Every record from it carries
- * source "DEMO_DIRECTORY"; it is never presented as an FMCSA result.
- */
-export const DEMO_DIRECTORY: Record<string, { legalName: string; mc: string | null; authority: "ACTIVE" | "INACTIVE" }> = {
-  "DOT-3910421": { legalName: "Kofi Haulage LLC", mc: "MC-771204", authority: "ACTIVE" },
-  "DOT-2218847": { legalName: "Bluegrass Reefer Lines Inc", mc: "MC-598312", authority: "ACTIVE" },
-  "DOT-1034992": { legalName: "Redline Freight Co (authority revoked)", mc: "MC-340177", authority: "INACTIVE" },
-};
-
 const cache = new Map<string, { at: number; record: FmcsaRecord }>();
 
 /** Exposed for tests. */
@@ -30,16 +20,9 @@ export async function lookupCarrier(dotInput: string): Promise<FmcsaRecord> {
   const webKey = process.env.FMCSA_WEBKEY?.trim();
   const checkedAt = new Date().toISOString();
 
+  // Without a QCMobile web key there is no FMCSA answer, so none is invented.
   if (!webKey) {
-    const hit = DEMO_DIRECTORY[dot];
-    return {
-      dot,
-      legalName: hit?.legalName ?? null,
-      mc: hit?.mc ?? null,
-      authority: hit?.authority ?? "NOT_FOUND",
-      source: "DEMO_DIRECTORY",
-      checkedAt,
-    };
+    return { dot, legalName: null, mc: null, authority: "UNVERIFIED", source: "NOT_CONFIGURED", checkedAt };
   }
 
   const cached = cache.get(dot);

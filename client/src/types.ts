@@ -13,7 +13,6 @@ export interface DetentionTick {
   loadId: string;
   tickNumber: number;
   amountCkb: number;
-  amountUsdEq: number;
   brokerFeeCkb: number;
   elapsedMs: number;
   paymentHash: string;
@@ -56,7 +55,6 @@ export interface LoadRecord {
   brokerFeeBps: number;
   brokerFeeCkb: number;
   shipperTotalCkb: number;
-  usdPerCkb: number;
   status: LoadStatus;
   paymentHash: string | null;
   invoiceAddress: string | null;
@@ -194,7 +192,6 @@ export interface SystemSnapshot {
   engineMode: "P1_SANDBOX_STUB" | "LIVE_FIBER_TESTNET";
   engineLabel: string;
   network: string;
-  usdPerCkb: number;
   demoClockLabel: string;
   nodes: NodeSummary[];
   channels: ChannelSnapshot[];
@@ -204,13 +201,13 @@ export interface SystemSnapshot {
   updatedAt: string;
 }
 
-/** Carrier authority record from FMCSA (QCMobile API) or, without a web key, the labelled demo directory. */
+/** Carrier authority record from FMCSA (QCMobile API). Without a web key: UNVERIFIED, source NOT_CONFIGURED. */
 export interface FmcsaRecord {
   dot: string;
   legalName: string | null;
   mc: string | null;
-  authority: "ACTIVE" | "INACTIVE" | "NOT_FOUND";
-  source: "FMCSA_QCMOBILE" | "DEMO_DIRECTORY";
+  authority: "ACTIVE" | "INACTIVE" | "NOT_FOUND" | "UNVERIFIED";
+  source: "FMCSA_QCMOBILE" | "NOT_CONFIGURED";
   checkedAt: string;
 }
 
