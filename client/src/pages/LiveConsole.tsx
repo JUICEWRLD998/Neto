@@ -7,6 +7,7 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  FileText,
   KeyRound,
   Lock,
   QrCode,
@@ -22,6 +23,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { QRCodeSVG } from "qrcode.react";
 import { ChannelStrip } from "@/components/ChannelStrip";
+import { RoleInvite } from "@/components/RoleInvite";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -170,6 +172,8 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
   const inputClass =
     "w-full rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 py-2 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none";
 
+  const passportDot = /DOT-?(\d{5,8})/i.exec(load.carrierName ?? "")?.[1] ?? null;
+
   return (
     <div className="mx-auto max-w-[1160px] px-4 py-8 sm:px-8 space-y-6">
       {/* Top Bar */}
@@ -220,6 +224,20 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
             <Terminal className="h-4 w-4 text-[var(--text-secondary)]" />
             Own node
           </Button>
+          <Link to={`/docs/${load.id}`}>
+            <Button variant="secondary" size="md">
+              <FileText className="h-4 w-4 text-[var(--text-secondary)]" />
+              Documents
+            </Button>
+          </Link>
+          {passportDot && (
+            <Link to={`/passport/${passportDot}`}>
+              <Button variant="secondary" size="md">
+                <ShieldCheck className="h-4 w-4 text-[var(--text-secondary)]" />
+                Carrier passport
+              </Button>
+            </Link>
+          )}
           <Link to={`/loads/${load.id}`}>
             <Button variant="secondary" size="md">
               <Smartphone className="h-4 w-4 text-[var(--text-secondary)]" />
@@ -803,6 +821,8 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
               ))}
             </CardContent>
           </Card>
+
+          <RoleInvite loadId={load.id} />
 
           <Card>
             <CardHeader>

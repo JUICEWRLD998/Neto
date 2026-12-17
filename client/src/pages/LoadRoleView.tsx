@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -42,7 +42,16 @@ function QrPass({ value, label, hint }: { value: string; label: string; hint: st
 
 export function LoadRoleView({ snapshot, onSnapshot }: LoadRoleViewProps) {
   const { id } = useParams();
-  const [role, setRole] = useState<RoleTab>("carrier");
+  const [searchParams] = useSearchParams();
+  const [role, setRole] = useState<RoleTab>(() => {
+    const requested = searchParams.get("role");
+    return requested === "shipper" ||
+      requested === "broker" ||
+      requested === "carrier" ||
+      requested === "dock"
+      ? requested
+      : "carrier";
+  });
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [doorDot, setDoorDot] = useState("");

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Check,
   CheckCircle2,
@@ -49,6 +50,8 @@ export function Receipts({ snapshot }: ReceiptsProps) {
   } | null>(null);
 
   const receipts = snapshot?.receipts ?? [];
+  const [searchParams] = useSearchParams();
+  const autoTxRan = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -89,6 +92,15 @@ export function Receipts({ snapshot }: ReceiptsProps) {
       setInspecting(false);
     }
   };
+
+  // ?tx=<hash> prefills the verifier and runs it once per distinct hash.
+  const txParam = searchParams.get("tx");
+  useEffect(() => {
+    if (!txParam || autoTxRan.current === txParam) return;
+    autoTxRan.current = txParam;
+    void inspectOnChainTx(txParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [txParam]);
 
   const downloadJson = (r: PodReceipt) => {
     const blob = new Blob([JSON.stringify(r, null, 2)], { type: "application/json" });

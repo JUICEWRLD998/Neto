@@ -91,6 +91,9 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
   const [brokerFeePct, setBrokerFeePct] = useState(7.5);
   const [freeTimeSec, setFreeTimeSec] = useState(5);
   const [dispatchNow, setDispatchNow] = useState(true);
+  const [carrierAddress, setCarrierAddress] = useState("");
+  const [detentionFreeHours, setDetentionFreeHours] = useState(2);
+  const [detentionRateUsdPerHour, setDetentionRateUsdPerHour] = useState(75);
 
   const loads = snapshot?.loads ?? [];
   const receipts = snapshot?.receipts ?? [];
@@ -157,7 +160,10 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
         brokerFeeBps: Math.round(brokerFeePct * 100),
         freeTimeSec,
         detentionRateCkbPerTick: 0.5,
-      });
+        ...(carrierAddress.trim() ? { carrierAddress: carrierAddress.trim() } : {}),
+        detentionFreeHours,
+        detentionRateUsdPerHour,
+      } as Parameters<typeof netoApi.createLoad>[0]);
       onSnapshot(res.state);
       if (dispatchNow) {
         // The dock's release key is created on this device; the server gets only its hash.
@@ -494,6 +500,49 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                     </select>
                   </label>
                 </div>
+
+                <label className="block space-y-1">
+                  <span className="text-[12px] text-[var(--text-secondary)]">
+                    Carrier wallet address (receipt is locked to it)
+                  </span>
+                  <input
+                    value={carrierAddress}
+                    onChange={(e) => setCarrierAddress(e.target.value)}
+                    placeholder="ckt1… (optional)"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className={cn(inputClass, "font-mono")}
+                  />
+                </label>
+
+                <fieldset className="space-y-1">
+                  <legend className="text-[12px] text-[var(--text-secondary)]">Detention terms</legend>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-[var(--text-muted)]">Free hours</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.5}
+                        value={detentionFreeHours}
+                        onChange={(e) => setDetentionFreeHours(Number(e.target.value))}
+                        className={cn(inputClass, "tabular-nums")}
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-[var(--text-muted)]">Rate (USD/hour)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={5}
+                        value={detentionRateUsdPerHour}
+                        onChange={(e) => setDetentionRateUsdPerHour(Number(e.target.value))}
+                        className={cn(inputClass, "tabular-nums")}
+                      />
+                    </label>
+                  </div>
+                </fieldset>
 
                 <div className="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 space-y-1.5 tabular-nums">
                   <div className="flex justify-between text-[var(--text-secondary)]">

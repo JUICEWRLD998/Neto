@@ -1,3 +1,680 @@
+import { Fragment, useCallback, useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Send,
+  Trash2,
+  Webhook,
+  X,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { netoApi } from "@/lib/api";
+import type { WebhookRecord } from "@/types";
+
+/* ---------- syntax-styled code block ---------- */
+
+const TOKEN_RE =
+  /(#.*$|\/\/.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(curl|const|let|await|return|import|from|function|if|new|true|false|null)\b|(\b\d+(?:\.\d+)?\b)/gm;
+
+function highlight(code: string) {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  let key = 0;
+  for (const m of code.matchAll(TOKEN_RE)) {
+    const idx = m.index ?? 0;
+    if (idx > last) out.push(<Fragment key={key++}>{code.slice(last, idx)}</Fragment>);
+    const cls = m[1]
+      ? "text-[var(--text-muted)] italic"
+      : m[2]
+        ? "text-[var(--status-success-text)]"
+        : m[3]
+          ? "text-[var(--accent-text)]"
+          : "text-[var(--status-warning-text)]";
+    out.push(
+      <span key={key++} className={cls}>
+        {m[0]}
+      </span>
+    );
+    last = idx + m[0].length;
+  }
+  if (last < code.length) out.push(<Fragment key={key++}>{code.slice(last)}</Fragment>);
+  return out;
+}
+
+function CodeBlock({ code, label }: { code: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard?.writeText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={copy}
+        aria-label={`Copy ${label}`}
+        className="absolute right-2 top-2 z-10 inline-flex h-7 cursor-pointer items-center gap-1 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      >
+        {copied ? (
+          <Check className="h-3 w-3 text-[var(--status-success)]" />
+        ) : (
+          <Copy className="h-3 w-3" />
+        )}
+        {copied ? "Copied" : "Copy"}
+      </button>
+      <pre
+        tabIndex={0}
+        aria-label={label}
+        className="overflow-x-auto rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 pr-20 font-mono text-[12px] leading-relaxed text-[var(--text-primary)]"
+      >
+        <code>{highlight(code)}</code>
+      </pre>
+    </div>
+  );
+}
+
+/* ---------- endpoint reference ---------- */
+
+interface Endpoint {
+  id: string;
+  method: "GET" | "POST" | "DELETE";
+  path: string;
+  summary: string;
+  body?: string;
+  curl: string;
+  response: string;
+}
+
+const LOAD_SNIPPET = `{
+  "load": {
+    "id": "1042",
+    "status": "LOCKED",
+    "paymentHash": "0x9f2c…e1",
+    "carrierNetCkb": 60,
+    "brokerFeeBps": 750
+  },
+  "state": { "…": "full system snapshot" }
+}`;
+
+const ENDPOINTS: Endpoint[] = [
+  {
+    id: "create-load",
+    method: "POST",
+    path: "/api/loads",
+    summary:
+      "Create a load. With dispatchImmediately, you must also send paymentHash: H = SHA256(R) generated on the dock's device. The server never sees R.",
+    body: `{
+  "origin": "Dallas, TX",
+  "destination": "Memphis, TN",
+  "equipment": "53' Dry Van",
+  "dockName": "MidSouth Distribution · Gate 7",
+  "carrierName": "Acme Freight (DOT 1234567)",
+  "carrierNetCkb": 60,        // 1 to 300
+  "brokerFeeBps": 750,        // 100 to 2000
+  "freeTimeSec": 5,
+  "dispatchImmediately": true,
+  "paymentHash": "0x9f2c…e1"  // SHA256(R)
+}`,
+    curl: `curl -X POST $NETO/api/loads \\
+  -H "Content-Type: application/json" \\
+  -d '{"origin":"Dallas, TX","destination":"Memphis, TN","carrierNetCkb":60,"brokerFeeBps":750,"dispatchImmediately":true,"paymentHash":"0x9f2c…e1"}'`,
+    response: LOAD_SNIPPET,
+  },
+  {
+    id: "dispatch",
+    method: "POST",
+    path: "/api/loads/:id/dispatch",
+    summary:
+      "Lock the shipper payment in escrow across the broker hop. Returns 409 with shortfall details if channel liquidity is too low.",
+    body: `{ "paymentHash": "0x9f2c…e1" }`,
+    curl: `curl -X POST $NETO/api/loads/1042/dispatch \\
+  -H "Content-Type: application/json" \\
+  -d '{"paymentHash":"0x9f2c…e1"}'`,
+    response: LOAD_SNIPPET,
+  },
+  {
+    id: "arrive",
+    method: "POST",
+    path: "/api/loads/:id/arrive-dock",
+    summary: "Mark the truck as arrived. Starts the free-time clock; detention accrues after it.",
+    curl: `curl -X POST $NETO/api/loads/1042/arrive-dock`,
+    response: `{ "load": { "id": "1042", "status": "AT_DOCK" }, "state": { "…": "snapshot" } }`,
+  },
+  {
+    id: "carrier-check",
+    method: "POST",
+    path: "/api/loads/:id/carrier-check",
+    summary:
+      "Door check: compare the DOT number on the truck against the payee on the load, plus FMCSA authority. A mismatch blocks release.",
+    body: `{ "dot": "1234567" }`,
+    curl: `curl -X POST $NETO/api/loads/1042/carrier-check \\
+  -H "Content-Type: application/json" \\
+  -d '{"dot":"1234567"}'`,
+    response: `{
+  "load": {
+    "id": "1042",
+    "carrierCheck": { "match": true, "fmcsa": { "dot": "1234567", "authority": "ACTIVE" } }
+  },
+  "state": { "…": "snapshot" }
+}`,
+  },
+  {
+    id: "reveal-pod",
+    method: "POST",
+    path: "/api/loads/:id/reveal-pod",
+    summary:
+      "The dock presents R. The server checks SHA256(R) equals H, then Neto's hosted carrier node settles and writes the on-chain receipt.",
+    body: `{
+  "preimage": "0x…64 hex chars",
+  "sealNumber": "SL-88213",
+  "reeferTempF": "-8",
+  "inspectorName": "J. Alvarez",
+  "notes": "No damage"
+}`,
+    curl: `curl -X POST $NETO/api/loads/1042/reveal-pod \\
+  -H "Content-Type: application/json" \\
+  -d '{"preimage":"0x…","sealNumber":"SL-88213"}'`,
+    response: `{ "load": { "id": "1042", "status": "SETTLED", "ckbReceiptTxHash": "0x4be1…" }, "state": { "…": "snapshot" } }`,
+  },
+  {
+    id: "settled-own-node",
+    method: "POST",
+    path: "/api/loads/:id/settled-own-node",
+    summary:
+      "For carriers running their own Fiber node: they settled on their node already. Neto verifies R and records the receipt once the shipper payment shows Success.",
+    body: `{ "preimage": "0x…64 hex chars" }`,
+    curl: `curl -X POST $NETO/api/loads/1042/settled-own-node \\
+  -H "Content-Type: application/json" \\
+  -d '{"preimage":"0x…"}'`,
+    response: `{ "load": { "id": "1042", "status": "SETTLED", "settledVia": "own-node" }, "state": { "…": "snapshot" } }`,
+  },
+  {
+    id: "reject-load",
+    method: "POST",
+    path: "/api/loads/:id/reject-load",
+    summary:
+      "Reject a damaged load at the dock. Payment is cancelled and returns to the shipper; detention already earned stays paid.",
+    body: `{ "reason": "Pallets crushed", "inspectorName": "J. Alvarez" }`,
+    curl: `curl -X POST $NETO/api/loads/1042/reject-load \\
+  -H "Content-Type: application/json" \\
+  -d '{"reason":"Pallets crushed","inspectorName":"J. Alvarez"}'`,
+    response: `{ "load": { "id": "1042", "status": "CANCELLED" }, "state": { "…": "snapshot" } }`,
+  },
+  {
+    id: "verify",
+    method: "GET",
+    path: "/api/receipts/verify/:txHash",
+    summary:
+      "Read the proof-of-delivery cell straight from CKB and check SHA256(R) equals H. Public, no auth needed.",
+    curl: `curl $NETO/api/receipts/verify/0x4be1…`,
+    response: `{
+  "txHash": "0x4be1…",
+  "sha256Valid": true,
+  "payload": { "paymentHash": "0x9f2c…e1", "preimage": "0x…" }
+}`,
+  },
+  {
+    id: "fmcsa",
+    method: "GET",
+    path: "/api/fmcsa/:dot",
+    summary:
+      "FMCSA authority lookup. source is FMCSA_QCMOBILE with a web key configured, otherwise DEMO_DIRECTORY.",
+    curl: `curl $NETO/api/fmcsa/1234567`,
+    response: `{
+  "dot": "1234567",
+  "legalName": "ACME FREIGHT LLC",
+  "mc": "MC-654321",
+  "authority": "ACTIVE",
+  "source": "FMCSA_QCMOBILE",
+  "checkedAt": "2026-12-17T10:22:41.000Z"
+}`,
+  },
+  {
+    id: "passport",
+    method: "GET",
+    path: "/api/passport/:dot",
+    summary:
+      "Public carrier track record, computed only from settled on-chain receipts. Human page at /passport/:dot.",
+    curl: `curl $NETO/api/passport/1234567`,
+    response: `{
+  "dot": "1234567",
+  "legalName": "ACME FREIGHT LLC",
+  "loadsDelivered": 3,
+  "totalFreightCkb": 180,
+  "detentionEarnedCkb": 4.5,
+  "avgSettleMs": 6200,
+  "ownNodeSettles": 1,
+  "receipts": [{ "loadId": "1042", "txHash": "0x4be1…", "explorerUrl": "https://…" }]
+}`,
+  },
+  {
+    id: "webhooks-list",
+    method: "GET",
+    path: "/api/webhooks",
+    summary: "List registered webhook endpoints. Secrets are never returned here.",
+    curl: `curl $NETO/api/webhooks`,
+    response: `{ "webhooks": [{ "id": "wh_1", "url": "https://tms.example.com/neto", "lastStatus": 200 }] }`,
+  },
+  {
+    id: "webhooks-create",
+    method: "POST",
+    path: "/api/webhooks",
+    summary: "Register an endpoint. The signing secret is returned once, in this response only.",
+    body: `{ "url": "https://tms.example.com/neto" }`,
+    curl: `curl -X POST $NETO/api/webhooks \\
+  -H "Content-Type: application/json" \\
+  -d '{"url":"https://tms.example.com/neto"}'`,
+    response: `{ "id": "wh_1", "url": "https://tms.example.com/neto", "secret": "whsec_…shown once" }`,
+  },
+  {
+    id: "webhooks-test",
+    method: "POST",
+    path: "/api/webhooks/:id/test",
+    summary: "Send a signed test ping to the endpoint.",
+    curl: `curl -X POST $NETO/api/webhooks/wh_1/test`,
+    response: `{ "id": "wh_1", "lastStatus": 200, "lastDeliveryAt": "2026-12-17T10:30:00.000Z" }`,
+  },
+  {
+    id: "webhooks-delete",
+    method: "DELETE",
+    path: "/api/webhooks/:id",
+    summary: "Remove an endpoint. Returns 2xx with no body.",
+    curl: `curl -X DELETE $NETO/api/webhooks/wh_1`,
+    response: `(empty, 2xx)`,
+  },
+];
+
+const EVENT_EXAMPLE = `POST /neto HTTP/1.1
+Content-Type: application/json
+X-Neto-Timestamp: 1765967400
+X-Neto-Signature: sha256=3c1f…a9
+
+{
+  "event": "load.settled",
+  "loadId": "1042",
+  "txHash": "0x4be1…",
+  "carrierNetCkb": 60,
+  "settledAt": "2026-12-17T10:30:00.000Z"
+}`;
+
+const VERIFY_SNIPPET = `import crypto from "node:crypto";
+
+// Use the RAW request body string, not re-serialized JSON.
+export function verifyNeto(rawBody, headers, secret) {
+  const ts = headers["x-neto-timestamp"];
+  const sig = headers["x-neto-signature"]; // "sha256=<hex>"
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false; // replay window
+  const expected =
+    "sha256=" +
+    crypto.createHmac("sha256", secret).update(\`\${ts}.\${rawBody}\`).digest("hex");
+  const a = Buffer.from(expected);
+  const b = Buffer.from(sig ?? "");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}`;
+
+function MethodPill({ method }: { method: Endpoint["method"] }) {
+  const cls =
+    method === "GET"
+      ? "bg-[var(--status-success-bg)] text-[var(--status-success-text)] border-[var(--status-success-border)]"
+      : method === "POST"
+        ? "bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent-border)]"
+        : "bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] border-[var(--status-danger-border)]";
+  return (
+    <span className={`rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${cls}`}>
+      {method}
+    </span>
+  );
+}
+
+/* ---------- webhook manager ---------- */
+
+function WebhookManager() {
+  const [hooks, setHooks] = useState<WebhookRecord[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [url, setUrl] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [secret, setSecret] = useState<{ id: string; value: string } | null>(null);
+  const [secretCopied, setSecretCopied] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setHooks(await netoApi.listWebhooks());
+      setError(null);
+    } catch (err) {
+      setError((err as Error).message);
+      setHooks((cur) => cur ?? []);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdding(true);
+    setError(null);
+    try {
+      const created = await netoApi.createWebhook(url.trim());
+      if (created.secret) setSecret({ id: created.id, value: created.secret });
+      setUrl("");
+      await refresh();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const ping = async (id: string) => {
+    setBusyId(id);
+    setNotice(null);
+    try {
+      const res = await netoApi.testWebhook(id);
+      setNotice(
+        res.lastStatus !== null
+          ? `Test ping delivered, endpoint answered ${res.lastStatus}.`
+          : "Test ping sent."
+      );
+      await refresh();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const remove = async (id: string) => {
+    if (!window.confirm("Delete this webhook? Events will stop being delivered to it.")) return;
+    setBusyId(id);
+    try {
+      await netoApi.deleteWebhook(id);
+      if (secret?.id === id) setSecret(null);
+      await refresh();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const copySecret = () => {
+    if (!secret) return;
+    void navigator.clipboard?.writeText(secret.value);
+    setSecretCopied(true);
+    setTimeout(() => setSecretCopied(false), 1500);
+  };
+
+  return (
+    <Card id="webhook-manager">
+      <CardHeader className="flex items-center justify-between gap-2">
+        <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">Webhook manager</h2>
+        <Button size="sm" variant="ghost" onClick={() => void refresh()} aria-label="Refresh webhooks">
+          <RefreshCw className="h-3.5 w-3.5" />
+          Refresh
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <form onSubmit={add} className="flex flex-col gap-2 sm:flex-row">
+          <label htmlFor="webhook-url" className="sr-only">
+            Webhook endpoint URL
+          </label>
+          <input
+            id="webhook-url"
+            type="url"
+            required
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://tms.example.com/neto"
+            autoCapitalize="none"
+            spellCheck={false}
+            className="h-9 flex-1 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 font-mono text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+          />
+          <Button type="submit" disabled={adding || !url.trim()}>
+            {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            Add endpoint
+          </Button>
+        </form>
+
+        {secret && (
+          <div
+            role="status"
+            className="space-y-2 rounded-[8px] border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] p-3.5 text-[13px] text-[var(--status-warning-text)]"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 font-medium">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                Copy your signing secret now. It will not be shown again.
+              </div>
+              <button
+                type="button"
+                onClick={() => setSecret(null)}
+                aria-label="Dismiss secret"
+                className="cursor-pointer rounded p-0.5 hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <code className="min-w-0 flex-1 break-all rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-2 font-mono text-[12px] text-[var(--text-primary)]">
+                {secret.value}
+              </code>
+              <Button size="md" variant="secondary" onClick={copySecret}>
+                {secretCopied ? (
+                  <Check className="h-4 w-4 text-[var(--status-success)]" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
+                {secretCopied ? "Copied" : "Copy secret"}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-[6px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-[13px] text-[var(--status-danger-text)]"
+          >
+            {error}
+          </div>
+        )}
+        {notice && !error && (
+          <div role="status" className="text-[12px] text-[var(--text-secondary)]">
+            {notice}
+          </div>
+        )}
+
+        {hooks === null ? (
+          <div className="space-y-2" aria-busy="true">
+            {[0, 1].map((i) => (
+              <div key={i} className="h-14 animate-pulse rounded-[6px] bg-[var(--bg-elevated)]" />
+            ))}
+          </div>
+        ) : hooks.length === 0 ? (
+          <div className="flex flex-col items-center gap-1.5 rounded-[8px] border border-dashed border-[var(--border-default)] px-4 py-8 text-center">
+            <Webhook className="h-6 w-6 text-[var(--text-muted)]" />
+            <div className="text-[13px] font-medium text-[var(--text-primary)]">
+              No webhooks registered
+            </div>
+            <p className="max-w-xs text-[12px] text-[var(--text-secondary)]">
+              Add an HTTPS endpoint to get a signed event when a load locks, reaches the dock or
+              settles.
+            </p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-[var(--border-subtle)] rounded-[8px] border border-[var(--border-subtle)]">
+            {hooks.map((h) => (
+              <li
+                key={h.id}
+                className="flex flex-col gap-2 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="truncate font-mono text-[13px] text-[var(--text-primary)]">
+                    {h.url}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                    <span>Added {new Date(h.createdAt).toLocaleDateString()}</span>
+                    {h.lastStatus !== null ? (
+                      <Badge variant={h.lastStatus >= 200 && h.lastStatus < 300 ? "settled" : "rejected"}>
+                        Last delivery {h.lastStatus}
+                      </Badge>
+                    ) : (
+                      <Badge variant="neutral">No deliveries yet</Badge>
+                    )}
+                  </div>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <Button size="sm" variant="secondary" disabled={busyId === h.id} onClick={() => void ping(h.id)}>
+                    {busyId === h.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5" />
+                    )}
+                    Send test ping
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="dangerOutline"
+                    disabled={busyId === h.id}
+                    onClick={() => void remove(h.id)}
+                    aria-label={`Delete webhook ${h.url}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ---------- page ---------- */
+
 export function Developers() {
-  return <div className="mx-auto max-w-[1160px] px-4 py-10 text-[14px] text-[var(--text-secondary)]">/developers (being built)</div>;
+  return (
+    <div className="mx-auto max-w-[1160px] space-y-8 px-4 py-8 sm:px-8">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
+          Developers
+        </h1>
+        <p className="mt-1 max-w-2xl text-[14px] text-[var(--text-secondary)]">
+          Integrate Neto into a TMS or broker portal. JSON over HTTPS, no API keys on the testnet
+          build. Examples use <code className="font-mono text-[13px]">$NETO</code> for your API
+          base URL.
+        </p>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        <nav aria-label="API sections" className="hidden lg:col-span-3 lg:block">
+          <ul className="sticky top-6 space-y-0.5 text-[13px]">
+            {[
+              ["trust", "Trust model"],
+              ...ENDPOINTS.map((e) => [e.id, `${e.method} ${e.path.replace("/api", "")}`]),
+              ["webhooks", "Webhooks"],
+              ["webhook-manager", "Webhook manager"],
+            ].map(([id, label]) => (
+              <li key={id}>
+                <a
+                  href={`#${id}`}
+                  className="block truncate rounded-[6px] px-2.5 py-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  {label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <div className="min-w-0 space-y-6 lg:col-span-9">
+          <Card id="trust">
+            <CardHeader>
+              <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">Trust model</h2>
+            </CardHeader>
+            <CardContent>
+              <ol className="list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                <li>The dock generates a secret release key R on its own device.</li>
+                <li>The server only ever sees H = SHA256(R), and the payment locks to H.</li>
+                <li>Funds sit in Fiber channel HTLCs. Neto and the broker hold nothing.</li>
+                <li>The carrier is paid only when the dock reveals R at delivery.</li>
+                <li>
+                  The receipt on CKB stores R and H, so anyone can re-check SHA256(R) == H without
+                  trusting Neto.
+                </li>
+              </ol>
+            </CardContent>
+          </Card>
+
+          {ENDPOINTS.map((e) => (
+            <Card key={e.id} id={e.id} className="scroll-mt-6">
+              <CardHeader className="flex flex-wrap items-center gap-2.5">
+                <MethodPill method={e.method} />
+                <code className="break-all font-mono text-[13px] font-medium text-[var(--text-primary)]">
+                  {e.path}
+                </code>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                  {e.summary}
+                </p>
+                {e.body && (
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                      Request body
+                    </div>
+                    <CodeBlock code={e.body} label={`${e.path} request body`} />
+                  </div>
+                )}
+                <div className="space-y-1">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Example
+                  </div>
+                  <CodeBlock code={e.curl} label={`${e.path} curl example`} />
+                </div>
+                <div className="space-y-1">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Response
+                  </div>
+                  <CodeBlock code={e.response} label={`${e.path} example response`} />
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+
+          <Card id="webhooks" className="scroll-mt-6">
+            <CardHeader>
+              <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
+                Webhook events and signatures
+              </h2>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                Every delivery is a JSON POST signed with HMAC-SHA256 over{" "}
+                <code className="font-mono text-[12px]">{"${timestamp}.${body}"}</code> using your
+                endpoint secret. Verify the signature against the raw body and reject stale
+                timestamps.
+              </p>
+              <CodeBlock code={EVENT_EXAMPLE} label="Webhook delivery example" />
+              <CodeBlock code={VERIFY_SNIPPET} label="Node signature verification snippet" />
+            </CardContent>
+          </Card>
+
+          <WebhookManager />
+        </div>
+      </div>
+    </div>
+  );
 }
