@@ -101,6 +101,9 @@ async function makeApp(stub: Stub = okReply("Hello from the stub.")) {
     const txHash = `0x${"ab".repeat(32)}`;
     chain.seedDeposit(txHash, { ckb: load.fundingRequiredCkbExact!, funderAddress: address("cc") });
     assert.equal((await call("POST", `/api/loads/${load.id}/funding`, tokens.owner, { txHash })).statusCode, 200);
+    // The carrier confirms its payout address from its own link before the lock.
+    const confirmed = await call("POST", `/api/loads/${load.id}/carrier-address`, tokens.carrier, { address: load.carrierAddress ?? LOAD_BODY.carrierAddress });
+    assert.equal(confirmed.statusCode, 200, confirmed.body);
     const dock = ConsigneeVault.generateDockKey();
     await call("POST", `/api/loads/${load.id}/dock-hash`, tokens.dock, { paymentHash: dock.paymentHash });
     assert.equal((await call("POST", `/api/loads/${load.id}/dispatch`, tokens.owner, {})).statusCode, 200);

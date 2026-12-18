@@ -87,7 +87,14 @@ async function makeApp(opts: { expiryCheckMs?: number; ttlMs?: number; db?: Neto
   const createLoad = async (extra: object = {}) => {
     const res = await call("POST", "/api/loads", undefined, { ...LOAD_BODY, ...extra });
     assert.equal(res.statusCode, 200, res.body);
-    return res.json() as { load: LoadRecord; tokens: Tokens };
+    const made = res.json() as { load: LoadRecord; tokens: Tokens };
+    // A real carrier confirms where it gets paid from its own link before the load can lock.
+    if (made.load.fundingMode === "wallet") {
+      const ok = await call("POST", `/api/loads/${made.load.id}/carrier-address`, made.tokens.carrier, { address: CARRIER_ADDRESS });
+      assert.equal(ok.statusCode, 200, ok.body);
+      made.load = ok.json().load as LoadRecord;
+    }
+    return made;
   };
   const lock = async (created: { load: LoadRecord; tokens: Tokens }, n: number) => {
     const dock = ConsigneeVault.generateDockKey();

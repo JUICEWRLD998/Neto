@@ -389,6 +389,40 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
     }
   });
 
+  // The carrier swaps the token from its invite link for a fresh one, so the dispatcher's copy stops working.
+  app.post<IdParams>("/api/loads/:id/carrier-claim", { preHandler: requireRole("carrier") }, async (request, reply) => {
+    try {
+      return { carrierToken: coordinator.claimCarrierToken(request.params.id) };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  // The carrier says where it gets paid. Only the carrier's own link can do this, never the dispatcher's token.
+  app.post<IdParams & { Body: { address?: unknown } }>(
+    "/api/loads/:id/carrier-address",
+    { preHandler: requireRole("carrier") },
+    async (request, reply) => {
+      const raw = request.body?.address;
+      let address: string;
+      try {
+        if (typeof raw !== "string") throw new Error("not a string");
+        address = raw.trim();
+        await ccc.Address.fromString(address, new ccc.ClientPublicTestnet());
+      } catch {
+        return reply.code(400).send({
+          error: "That is not a CKB testnet address. It starts with ckt1.",
+          code: "INVALID_ADDRESS",
+        });
+      }
+      try {
+        return { load: coordinator.confirmCarrierAddress(request.params.id, address) };
+      } catch (err) {
+        return sendError(reply, err);
+      }
+    }
+  );
+
   app.post<IdParams & { Body: { paymentHash?: string } }>(
     "/api/loads/:id/dock-hash",
     { preHandler: requireRole("dock") },

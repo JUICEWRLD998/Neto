@@ -240,6 +240,7 @@ export class NetoCoordinator {
       load.fundingMode ??= "pool";
       load.fundingRequiredCkb ??= null;
       load.holdExpiresAt ??= null;
+      load.carrierAddressConfirmedAt ??= null;
       this.fillDepositAmount(load);
       this.funding.refresh(load);
       this.loads.set(load.id, load);
@@ -278,6 +279,7 @@ export class NetoCoordinator {
         carrierName: load.carrierName,
         dockName: load.dockName,
         carrierAddress: load.carrierAddress ?? null,
+        carrierAddressConfirmedAt: load.carrierAddressConfirmedAt ?? null,
         asset: load.asset,
         carrierNetCkb: load.carrierNetCkb,
         brokerFeeBps: load.brokerFeeBps,
@@ -310,6 +312,7 @@ export class NetoCoordinator {
     freeTimeSec?: number;
     detentionRateCkbPerTick?: number;
     carrierAddress?: string | null;
+    carrierAddressConfirmedAt?: string | null;
     fundingMode?: FundingMode;
     /** Kept when a load is rebuilt, so its deposit amount never changes after the shipper has seen it. */
     fundingRequiredShannons?: string | null;
@@ -370,6 +373,7 @@ export class NetoCoordinator {
       inspection: null,
       carrierCheck: null,
       carrierAddress: input.carrierAddress ?? null,
+      carrierAddressConfirmedAt: input.carrierAddressConfirmedAt ?? null,
       settledVia: null,
       createdAt: now,
       updatedAt: now,
@@ -523,9 +527,7 @@ export class NetoCoordinator {
     }
     const fundingMode = this.resolveFundingMode(asset, input.fundingMode);
     if (fundingMode === "wallet") {
-      if (!input.carrierAddress) {
-        throw new CoordinatorError(400, "CARRIER_ADDRESS_REQUIRED", "A wallet-funded load needs the carrier's payout address (ckt1...)");
-      }
+      // The payout address is not needed yet: the carrier confirms it on its own link before the load can lock.
       if (!(input.carrierNetCkb >= MIN_WALLET_CARRIER_NET_CKB)) {
         throw new CoordinatorError(
           400,
@@ -643,8 +645,9 @@ export class NetoCoordinator {
     const tokens = {
       owner: crypto.randomBytes(32).toString("hex"),
       dock: crypto.randomBytes(32).toString("hex"),
+      carrier: crypto.randomBytes(32).toString("hex"),
     };
-    for (const role of ["owner", "dock"] as const) {
+    for (const role of ["owner", "dock", "carrier"] as const) {
       this.db.saveTokenHash(loadId, role, hashToken(tokens[role]));
     }
     return tokens;
@@ -655,10 +658,57 @@ export class NetoCoordinator {
    * so whoever made the invite cannot keep acting as the dock after the real dock has opened it.
    */
   claimDockToken(loadId: string): string {
+    return this.claimToken(loadId, "dock");
+  }
+
+  /** Same swap for the carrier's invite link. */
+  claimCarrierToken(loadId: string): string {
+    return this.claimToken(loadId, "carrier");
+  }
+
+  private claimToken(loadId: string, role: "dock" | "carrier"): string {
     this.getLoadOrThrow(loadId);
     const fresh = crypto.randomBytes(32).toString("hex");
-    this.db.saveTokenHash(loadId, "dock", hashToken(fresh));
+    this.db.saveTokenHash(loadId, role, hashToken(fresh));
     return fresh;
+  }
+
+  /**
+   * The carrier confirms where it gets paid, from its own link. The address is checked by the caller.
+   * Only while the load is a draft, so nobody can move the payout after money is locked.
+   */
+  confirmCarrierAddress(loadId: string, address: string): LoadRecord {
+    const load = this.getLoadOrThrow(loadId);
+    if (load.status !== "DRAFT") {
+      throw new CoordinatorError(
+        409,
+        "CARRIER_ADDRESS_LOCKED",
+        "The payout address can only be set before escrow is locked"
+      );
+    }
+    load.carrierAddress = address;
+    load.carrierAddressConfirmedAt = new Date().toISOString();
+    load.updatedAt = load.carrierAddressConfirmedAt;
+    this.pushEvent(
+      load,
+      "carrier",
+      "info",
+      "Carrier confirmed where it gets paid",
+      `Payout address ${address.slice(0, 12)}…${address.slice(-6)}, set from the carrier's own link. The dispatcher cannot change it.`
+    );
+    this.db.saveLoad(load);
+    this.broadcast();
+    return load;
+  }
+
+  /** A wallet-funded load pays the carrier on chain, so the carrier must have confirmed the address first. */
+  private assertCarrierConfirmed(load: LoadRecord): void {
+    if (load.fundingMode !== "wallet" || load.carrierAddressConfirmedAt) return;
+    throw new CoordinatorError(
+      409,
+      "CARRIER_ADDRESS_UNCONFIRMED",
+      "The carrier has not confirmed where it gets paid. Send it the carrier link and wait for it to confirm."
+    );
   }
 
   /** Constant-time check. Loads without stored tokens (created before role tokens) never pass. */
@@ -708,6 +758,7 @@ export class NetoCoordinator {
     const load = this.getLoadOrThrow(loadId);
     assertCanTransition(load.status, "LOCKED", "dispatchAndLock");
     this.funding.assertFundedForLock(load);
+    this.assertCarrierConfirmed(load);
     const supplied = bodyHash === undefined || bodyHash === null || bodyHash === "" ? null : bodyHash;
     if (supplied !== null && !ConsigneeVault.isHex32(supplied)) {
       throw new Error("paymentHash must be H = SHA256(R): 0x followed by 64 hex characters");
@@ -1307,6 +1358,7 @@ export class NetoCoordinator {
       carrierName: existing.carrierName,
       dockName: existing.dockName,
       carrierAddress: existing.carrierAddress ?? null,
+      carrierAddressConfirmedAt: existing.carrierAddressConfirmedAt ?? null,
       asset: existing.asset,
       carrierNetCkb: existing.carrierNetCkb,
       brokerFeeBps: existing.brokerFeeBps,

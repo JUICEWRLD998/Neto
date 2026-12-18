@@ -46,7 +46,7 @@ export interface DepositInfo {
 }
 
 /** Per-load capability roles. Tokens are never part of LoadRecord or SystemSnapshot. */
-export type TokenRole = "owner" | "dock";
+export type TokenRole = "owner" | "dock" | "carrier";
 
 export type PartyRole ="shipper" | "broker" | "carrier" | "dock" | "system";
 
@@ -207,6 +207,11 @@ export interface LoadRecord {
   carrierCheck?: CarrierCheck | null;
   /** Carrier's own CKB address. The receipt cell is locked to it when set. */
   carrierAddress?: string | null;
+  /**
+   * When the carrier itself confirmed the payout address, from the carrier's own link.
+   * A wallet-funded load cannot lock until this is set, so the dispatcher cannot choose where the money goes.
+   */
+  carrierAddressConfirmedAt?: string | null;
   /** Who called settle_invoice: Neto's hosted carrier node, or the carrier's own node. */
   settledVia?: "hosted-node" | "own-node" | null;
   createdAt: string;

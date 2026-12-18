@@ -83,7 +83,14 @@ async function makeApp(opts: { deposit?: boolean; db?: NetoDatabase; withDetenti
   const createLoad = async (extra: object = {}) => {
     const res = await call("POST", "/api/loads", undefined, { ...LOAD_BODY, ...extra });
     assert.equal(res.statusCode, 200, res.body);
-    return res.json() as { load: LoadRecord; tokens: Tokens };
+    const made = res.json() as { load: LoadRecord; tokens: Tokens };
+    // A real carrier confirms where it gets paid from its own link before the load can lock.
+    if (made.load.fundingMode === "wallet") {
+      const ok = await call("POST", `/api/loads/${made.load.id}/carrier-address`, made.tokens.carrier, { address: CARRIER_ADDRESS });
+      assert.equal(ok.statusCode, 200, ok.body);
+      made.load = ok.json().load as LoadRecord;
+    }
+    return made;
   };
 
   const stateLoad = async (id: string) => {
@@ -152,13 +159,12 @@ describe("Funding mode and deposit address", () => {
     assert.equal(pool.fundingRequiredCkbExact, null);
   });
 
-  it("needs a carrier address and at least 100 CKB of carrier pay", async () => {
+  it("checks the carrier address when one is given and needs at least 100 CKB of carrier pay", async () => {
     const { call } = await makeApp();
     const post = (extra: object) => call("POST", "/api/loads", undefined, { ...LOAD_BODY, ...extra });
 
-    const noAddress = await post({ carrierAddress: undefined });
-    assert.equal(noAddress.statusCode, 400);
-    assert.equal(noAddress.json().code, "CARRIER_ADDRESS_REQUIRED");
+    // The address is optional at creation: the carrier confirms it from its own link before the lock.
+    assert.equal((await post({ carrierAddress: undefined })).statusCode, 200);
     assert.equal((await post({ carrierAddress: "not-an-address" })).statusCode, 400);
     assert.equal((await post({ carrierAddress: "ckb1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvyrcmcyt44p05rkuz5t7gmng3dmwj2gmgvj3trd" })).statusCode, 400);
 
@@ -622,5 +628,94 @@ describe("Refund on reject and cancel", () => {
     const reset = await call("POST", `/api/loads/${load.id}/reset`);
     assert.equal(reset.statusCode, 409);
     assert.equal(reset.json().code, "FUNDED_LOAD_FINAL");
+  });
+});
+
+describe("Carrier confirms the payout address", () => {
+  const draft = async (call: Awaited<ReturnType<typeof makeApp>>["call"], extra: object = {}) => {
+    const res = await call("POST", "/api/loads", undefined, { ...LOAD_BODY, carrierAddress: undefined, ...extra });
+    assert.equal(res.statusCode, 200, res.body);
+    return res.json() as { load: LoadRecord; tokens: Tokens };
+  };
+  const readyToLock = async (ctx: Awaited<ReturnType<typeof makeApp>>, created: { load: LoadRecord; tokens: Tokens }, n: number) => {
+    const dock = ConsigneeVault.generateDockKey();
+    ctx.chain.seedDeposit(hash(n), { ckb: created.load.fundingRequiredCkbExact!, funderAddress: FUNDER });
+    assert.equal((await ctx.call("POST", `/api/loads/${created.load.id}/funding`, created.tokens.owner, { txHash: hash(n) })).statusCode, 200);
+    await ctx.call("POST", `/api/loads/${created.load.id}/dock-hash`, created.tokens.dock, { paymentHash: dock.paymentHash });
+  };
+
+  it("lets a wallet load be created without a payout address", async () => {
+    const { call } = await makeApp();
+    const { load, tokens } = await draft(call);
+    assert.equal(load.carrierAddress, null);
+    assert.equal(load.carrierAddressConfirmedAt, null);
+    assert.ok(tokens.carrier && tokens.carrier !== tokens.owner && tokens.carrier !== tokens.dock);
+  });
+
+  it("refuses to lock until the carrier has confirmed, even with an address the dispatcher typed", async () => {
+    const ctx = await makeApp();
+    const created = await draft(ctx.call, { carrierAddress: CARRIER_ADDRESS });
+    await readyToLock(ctx, created, 61);
+    const refused = await ctx.call("POST", `/api/loads/${created.load.id}/dispatch`, created.tokens.owner, {});
+    assert.equal(refused.statusCode, 409);
+    assert.equal(refused.json().code, "CARRIER_ADDRESS_UNCONFIRMED");
+    assert.equal((await ctx.stateLoad(created.load.id)).status, "DRAFT");
+  });
+
+  it("locks once the carrier confirms from its own link", async () => {
+    const ctx = await makeApp();
+    const created = await draft(ctx.call);
+    await readyToLock(ctx, created, 62);
+    const ok = await ctx.call("POST", `/api/loads/${created.load.id}/carrier-address`, created.tokens.carrier, { address: CARRIER_ADDRESS });
+    assert.equal(ok.statusCode, 200, ok.body);
+    assert.equal(ok.json().load.carrierAddress, CARRIER_ADDRESS);
+    assert.ok(ok.json().load.carrierAddressConfirmedAt);
+    const locked = await ctx.call("POST", `/api/loads/${created.load.id}/dispatch`, created.tokens.owner, {});
+    assert.equal(locked.statusCode, 200, locked.body);
+    assert.equal(locked.json().load.carrierAddress, CARRIER_ADDRESS);
+  });
+
+  it("does not let the owner or the dock set the payout address", async () => {
+    const { call } = await makeApp();
+    const created = await draft(call);
+    for (const token of [created.tokens.owner, created.tokens.dock]) {
+      const res = await call("POST", `/api/loads/${created.load.id}/carrier-address`, token, { address: CARRIER_ADDRESS });
+      assert.equal(res.statusCode, 403);
+    }
+    assert.equal((await call("POST", `/api/loads/${created.load.id}/carrier-address`, undefined, { address: CARRIER_ADDRESS })).statusCode, 401);
+  });
+
+  it("rejects an address that is not a CKB testnet address", async () => {
+    const { call } = await makeApp();
+    const created = await draft(call);
+    for (const address of ["", "not-an-address", 42, "ckb1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvyrcmcyt44p05rkuz5t7gmng3dmwj2gmgvj3trd"]) {
+      const res = await call("POST", `/api/loads/${created.load.id}/carrier-address`, created.tokens.carrier, { address });
+      assert.equal(res.statusCode, 400);
+      assert.equal(res.json().code, "INVALID_ADDRESS");
+    }
+  });
+
+  it("swaps the invite token on claim, so the dispatcher's copy stops working", async () => {
+    const { call } = await makeApp();
+    const created = await draft(call);
+    const claim = await call("POST", `/api/loads/${created.load.id}/carrier-claim`, created.tokens.carrier, {});
+    assert.equal(claim.statusCode, 200);
+    const fresh = claim.json().carrierToken as string;
+    assert.notEqual(fresh, created.tokens.carrier);
+    const old = await call("POST", `/api/loads/${created.load.id}/carrier-address`, created.tokens.carrier, { address: CARRIER_ADDRESS });
+    assert.equal(old.statusCode, 403);
+    const ok = await call("POST", `/api/loads/${created.load.id}/carrier-address`, fresh, { address: CARRIER_ADDRESS });
+    assert.equal(ok.statusCode, 200, ok.body);
+  });
+
+  it("refuses to change the payout address after escrow is locked", async () => {
+    const ctx = await makeApp();
+    const created = await draft(ctx.call);
+    await readyToLock(ctx, created, 63);
+    await ctx.call("POST", `/api/loads/${created.load.id}/carrier-address`, created.tokens.carrier, { address: CARRIER_ADDRESS });
+    assert.equal((await ctx.call("POST", `/api/loads/${created.load.id}/dispatch`, created.tokens.owner, {})).statusCode, 200);
+    const late = await ctx.call("POST", `/api/loads/${created.load.id}/carrier-address`, created.tokens.carrier, { address: CARRIER_ADDRESS });
+    assert.equal(late.statusCode, 409);
+    assert.equal(late.json().code, "CARRIER_ADDRESS_LOCKED");
   });
 });
