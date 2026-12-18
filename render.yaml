@@ -1,0 +1,17 @@
+# Render Blueprint for the web app only. The API and the three Fiber nodes run on the author's PC and are reached
+# through a tunnel, because the nodes hold live channel state that a free Render service cannot keep.
+services:
+  - type: web
+    name: neto
+    runtime: static
+    buildCommand: npm install -g pnpm@10 && pnpm install --frozen-lockfile && pnpm --filter @neto/client build
+    staticPublishPath: ./client/dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false
+      - key: NODE_VERSION
+        value: "22"
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
