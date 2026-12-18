@@ -1,12 +1,12 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Download, KeyRound, Upload } from "lucide-react";
+import { Download, KeyRound, LogOut, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { ShareLink } from "@/components/ShareLink";
 import { carrierInviteUrl, dockInviteUrl, ownerRecoveryUrl } from "@/lib/api";
-import { exportKeyFile, forgetLoad, importKeyFile, storedLoadIds, storedTokens } from "@/lib/keys";
+import { exportKeyFile, forgetAllLoads, forgetLoad, importKeyFile, storedLoadIds, storedTokens } from "@/lib/keys";
 import { formatAmount } from "@/lib/utils";
 import type { SystemSnapshot } from "@/types";
 
@@ -49,6 +49,18 @@ export function MyLoads({ snapshot }: MyLoadsProps) {
     }
   };
 
+  const signOut = () => {
+    if (
+      !window.confirm(
+        "Remove every load key from this browser? Save the key file first. Without the file or the recovery links, you cannot open these loads again."
+      )
+    )
+      return;
+    forgetAllLoads();
+    setIds([]);
+    setMessage({ tone: "ok", text: "Signed out. This browser holds no load keys." });
+  };
+
   const loadById = new Map((snapshot?.loads ?? []).map((l) => [l.id, l]));
 
   return (
@@ -88,6 +100,10 @@ export function MyLoads({ snapshot }: MyLoadsProps) {
             <Button size="sm" variant="secondary" onClick={() => fileInput.current?.click()}>
               <Upload className="h-3.5 w-3.5" />
               Restore from file
+            </Button>
+            <Button size="sm" variant="secondary" onClick={signOut} disabled={ids.length === 0}>
+              <LogOut className="h-3.5 w-3.5" />
+              Sign out of this browser
             </Button>
           </div>
           {message && (

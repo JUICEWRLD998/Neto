@@ -2,7 +2,16 @@
 
 Automated reviewers: start at [AGENT.md](./AGENT.md). Deeper notes: [docs/TRUST-MODEL.md](./docs/TRUST-MODEL.md), [docs/FAILURE-MODES.md](./docs/FAILURE-MODES.md), [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md). The problem, with sources: [docs/MARKET.md](./docs/MARKET.md).
 
-Neto is a freight escrow on the Fiber Network. A shipper locks the payment for a brokered load across three hops (shipper, broker, carrier). The lock is tied to a key that is created on the receiving dock's own device. When the dock releases that key, the carrier is paid, and the broker's disclosed fee is paid in the same step. The result is written to CKB as a receipt cell. Built for the Show Me the Use Case: Fiber Network Product Hackathon.
+**In plain words.** Standard broker payment terms are commonly 30 days, and a fraudster can divert a payment in between ([sources](./docs/MARKET.md)). Neto pays the carrier the moment the receiving dock accepts the load:
+
+1. The shipper locks the payment before the truck moves. Nobody can spend it yet, not even the broker.
+2. The dock accepts the freight on its own phone. That one action releases the payment to the carrier.
+3. The broker's fee travels in the same payment and is shown to everyone. The broker never holds the money.
+4. If the dock rejects the freight, the money goes back to the shipper. A receipt of every settlement is written to the CKB chain.
+
+It is a working prototype on testnet. The part below says exactly what is proven and what is not.
+
+**Technically:** Neto is a freight escrow on the Fiber Network. A shipper locks the payment for a brokered load across three hops (shipper, broker, carrier). The lock is tied to a key that is created on the receiving dock's own device. When the dock releases that key, the carrier is paid, and the broker's disclosed fee is paid in the same step. The result is written to CKB as a receipt cell. Built for the Show Me the Use Case: Fiber Network Product Hackathon.
 
 **The claim:** the broker never touches the money, yet still earns a disclosed fee in the same payment, and the carrier is paid when the dock signs.
 

@@ -38,6 +38,11 @@ export function exportKeyFile(): KeyFile {
   return { kind: "neto-access-keys", version: 1, exportedAt: new Date().toISOString(), loads };
 }
 
+/** Removes this browser's keys for every load. */
+export function forgetAllLoads(): void {
+  for (const id of storedLoadIds()) localStorage.removeItem(PREFIX + id);
+}
+
 /** Removes this browser's keys for one load. Does not touch the load on the server. */
 export function forgetLoad(loadId: string): void {
   localStorage.removeItem(PREFIX + loadId);

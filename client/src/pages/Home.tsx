@@ -14,9 +14,9 @@ export function Home() {
             </h1>
 
             <p className="mt-5 max-w-[44ch] text-[16px] leading-[1.6] text-[var(--text-secondary)]">
-              Lock a brokered load on a three-hop Fiber route that nobody can claim until the
-              receiving dock releases its key. Detention streams to the carrier by the minute, and
-              every settlement leaves a receipt on CKB.
+              The shipper locks the payment before the truck moves. The carrier is paid the moment the
+              receiving dock accepts the freight, and the broker's fee is paid in the same step.
+              If the dock rejects the load, the money goes back. A testnet prototype on Fiber and CKB.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -76,7 +76,7 @@ export function Home() {
 
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 text-[12px] sm:px-5">
                 <span className="font-medium text-[var(--text-secondary)]">
-                  Chicago, IL to Atlanta, GA, 53&apos; reefer
+                  Example load: Chicago, IL to Atlanta, GA, 53&apos; reefer
                 </span>
                 <span className="font-medium text-[var(--status-success-text)]">
                   Settled in 122ms on testnet
