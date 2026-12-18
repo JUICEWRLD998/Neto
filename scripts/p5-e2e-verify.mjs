@@ -498,7 +498,7 @@ const draftG = await req("POST", "/api/loads", {
   brokerFeeBps: 600,
   freeTimeSec: 3,
   detentionRateCkbPerTick: 0.5,
-  carrierAddress,
+  // No payout address from the dispatcher: the carrier confirms it from its own link below.
 });
 assert(draftG.ok && draftG.data.load.fundingMode === "wallet", `Create wallet draft failed: ${JSON.stringify(draftG.data)}`);
 const loadG = draftG.data.load;
@@ -520,6 +520,21 @@ assert(fundedG.funding.status === "verified" && fundedG.funding.funderAddress ==
 const reuse = await req("POST", `/api/loads/${loadG.id}/funding`, { txHash: depositTxG }, tokensG.owner);
 assert(reuse.status === 409, `Expected the same deposit refused a second time, got ${reuse.status}`);
 console.log(`[7/7] Scenario G funded #${loadG.id} with a real deposit: ${depositTxG}`);
+
+// The carrier, not the dispatcher, says where it gets paid. Funded and with the dock's hash, the lock is still refused.
+const unconfirmed = await req("POST", `/api/loads/${loadG.id}/dispatch`, {}, tokensG.owner);
+assert(unconfirmed.status === 409 && unconfirmed.data.code === "CARRIER_ADDRESS_UNCONFIRMED", `Expected 409 CARRIER_ADDRESS_UNCONFIRMED, got ${unconfirmed.status} ${JSON.stringify(unconfirmed.data)}`);
+const ownerSetsAddress = await req("POST", `/api/loads/${loadG.id}/carrier-address`, { address: carrierAddress }, tokensG.owner);
+assert(ownerSetsAddress.status === 403, `The dispatcher's token must not set the payout address, got ${ownerSetsAddress.status}`);
+const badAddress = await req("POST", `/api/loads/${loadG.id}/carrier-address`, { address: "not-an-address" }, tokensG.carrier);
+assert(badAddress.status === 400 && badAddress.data.code === "INVALID_ADDRESS", `Expected 400 INVALID_ADDRESS, got ${badAddress.status}`);
+const claimG = await req("POST", `/api/loads/${loadG.id}/carrier-claim`, {}, tokensG.carrier);
+assert(claimG.ok && claimG.data.carrierToken, "Carrier claim failed");
+const oldCarrierToken = await req("POST", `/api/loads/${loadG.id}/carrier-address`, { address: carrierAddress }, tokensG.carrier);
+assert(oldCarrierToken.status === 403, `The invite token must stop working after the carrier claims, got ${oldCarrierToken.status}`);
+const confirmedG = await req("POST", `/api/loads/${loadG.id}/carrier-address`, { address: carrierAddress }, claimG.data.carrierToken);
+assert(confirmedG.ok && confirmedG.data.load.carrierAddress === carrierAddress && confirmedG.data.load.carrierAddressConfirmedAt, `Carrier confirm failed: ${JSON.stringify(confirmedG.data)}`);
+console.log("      Carrier confirmed its own payout address; the dispatcher's token was refused and the invite token swapped.");
 
 const lockedG = await req("POST", `/api/loads/${loadG.id}/dispatch`, {}, tokensG.owner);
 assert(lockedG.ok && lockedG.data.load.status === "LOCKED", `Wallet load dispatch failed: ${JSON.stringify(lockedG.data)}`);
@@ -576,6 +591,9 @@ proof.scenarios.walletFundedPayoutAndRefund = {
   fundingRequiredCkbExact: loadG.fundingRequiredCkbExact,
   depositTx: depositTxG,
   lockRefusedWithoutDeposit: unfunded.data.code,
+  lockRefusedUntilCarrierConfirmed: unconfirmed.data.code,
+  dispatcherTokenCannotSetPayoutAddress: ownerSetsAddress.status,
+  carrierInviteTokenSwappedOnClaim: oldCarrierToken.status,
   depositReuseRefusedHttpStatus: reuse.status,
   funderIsUserWallet: true,
   payoutTx: paidG.funding.payoutTx,
