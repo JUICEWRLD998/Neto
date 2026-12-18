@@ -1,16 +1,16 @@
 {
-  "verifiedAt": "2026-12-18T08:28:59.155Z",
+  "verifiedAt": "2026-12-18T09:20:36.958Z",
   "apiBase": "http://127.0.0.1:4000",
   "scenarios": {
     "happyPathAndRogueBroker": {
-      "loadId": "NT-6134",
+      "loadId": "NT-8538",
       "brokerFeeBps": 600,
       "rogueBrokerRejected": true,
       "rogueBrokerRpcError": "Fiber RPC [settle_invoice] (-32000): Invoice not found | Fiber RPC [settle_invoice] (-32000): Hash mismatch",
       "detentionTicks": 4,
       "detentionTotalCkb": 2,
-      "settleElapsedMs": 116,
-      "ckbReceiptTxHash": "0x662272bfb447b04abdff8d41fc0a26df29ef4d0f7275a853b42b5a79360881be",
+      "settleElapsedMs": 118,
+      "ckbReceiptTxHash": "0xcc483d8621e294cdd3c811bb0cbe0bcf09f9713d2a30382004f20e060cd8dc80",
       "ckbTxStatus": "committed",
       "sha256Valid": true,
       "sealNumber": null,
@@ -24,19 +24,19 @@
       }
     },
     "doubleBrokerCaughtAtDock": {
-      "loadId": "NT-6134",
+      "loadId": "NT-8538",
       "payeeDot": "DOT-99000001",
       "wrongCarrierAtDoor": "DOT-7777777",
       "releaseRefusedHttpStatus": 400,
       "releaseRefusedError": "The last carrier check failed (DOT-7777777 at the door, payee DOT-99000001). Verify the right carrier before releasing the key.",
       "forgedKeyHttpStatus": 400,
-      "forgedKeyError": "Release key does not match load NT-6134: SHA256(key) is not the payment hash the dock published",
+      "forgedKeyError": "Release key does not match load NT-8538: SHA256(key) is not the payment hash the dock published",
       "rightCarrierVerified": true
     },
     "rejectedCargoCancelInvoice": {
-      "loadId": "NT-6284",
+      "loadId": "NT-9848",
       "status": "CANCELLED",
-      "cancelElapsedMs": 142,
+      "cancelElapsedMs": 117,
       "shipperTotalUnlockedCkb": 27
     },
     "insufficientLiquidityGraceful": {
@@ -44,15 +44,15 @@
       "code": "INSUFFICIENT_LIQUIDITY",
       "channelLabel": "Shipper -> Broker",
       "requiredCkb": 318.6,
-      "availableCkb": 167.84,
-      "shortfallCkb": 150.76
+      "availableCkb": 231.78,
+      "shortfallCkb": 86.82
     },
     "treasuryAndRebalance": {
-      "tipBlockNumber": 23425832,
+      "tipBlockNumber": 23426221,
       "wallets": [
         {
           "role": "shipper",
-          "onChainCkb": 11182.18,
+          "onChainCkb": 11296.33,
           "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvyrcmcyt44p05rkuz5t7gmng3dmwj2gmgvj3trd"
         },
         {
@@ -62,7 +62,7 @@
         },
         {
           "role": "carrier",
-          "onChainCkb": 3351.5,
+          "onChainCkb": 2469.5,
           "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq2yzvty2x0v4924rpvae4h3te69ysmt92g4e53vx"
         }
       ],
@@ -70,50 +70,50 @@
         {
           "label": "Shipper -> Broker (Freight Hop 1)",
           "asset": "CKB",
-          "localCkb": 297.44,
-          "remoteCkb": 102.56
+          "localCkb": 361.38,
+          "remoteCkb": 38.62
         },
         {
           "label": "Broker -> Carrier (Freight Hop 2)",
           "asset": "CKB",
-          "localCkb": 248,
-          "remoteCkb": 152
+          "localCkb": 301,
+          "remoteCkb": 99
         },
         {
           "label": "Shipper -> Carrier (0% Detention Stream)",
           "asset": "CKB",
-          "localCkb": 31,
-          "remoteCkb": 69
+          "localCkb": 27,
+          "remoteCkb": 73
         },
         {
           "label": "Shipper -> Broker (nUSD Freight Hop 1)",
           "asset": "nUSD",
-          "localCkb": 44711,
-          "remoteCkb": 5289
+          "localCkb": 44495,
+          "remoteCkb": 5505
         },
         {
           "label": "Broker -> Carrier (nUSD Freight Hop 2)",
           "asset": "nUSD",
-          "localCkb": 15200,
-          "remoteCkb": 4800
+          "localCkb": 15000,
+          "remoteCkb": 5000
         },
         {
           "label": "Shipper -> Carrier (nUSD 0% Detention Stream)",
           "asset": "nUSD",
-          "localCkb": 9956.5,
-          "remoteCkb": 43.5
+          "localCkb": 9954.5,
+          "remoteCkb": 45.5
         }
       ]
     },
     "carrierOwnNodeSettle": {
-      "loadId": "NT-6226",
+      "loadId": "NT-5410",
       "carrierNodeInvoiceStatus": "Paid",
-      "carrierNodeSettleMs": 114,
+      "carrierNodeSettleMs": 122,
       "settledVia": "own-node",
-      "ckbReceiptTxHash": "0xc1cb9243d1c182ff08411f2bac66b1dc2723e08f3732007fc54beba1211b8c2f"
+      "ckbReceiptTxHash": "0xbd8078edf0015880f184491b1840601053b7b81a6353a1c6be4d076aa8289293"
     },
     "nusdStablecoinSettlement": {
-      "loadId": "NT-6464",
+      "loadId": "NT-2854",
       "asset": "nUSD",
       "carrierNet": 200,
       "brokerFeeBps": 800,
@@ -121,47 +121,50 @@
       "shipperTotalHeld": 216,
       "detentionTicks": 4,
       "detentionTotal": 2,
-      "settleElapsedMs": 121,
+      "settleElapsedMs": 118,
       "receiptAsset": "nUSD",
-      "ckbReceiptTxHash": "0x28c4586e40cca543f7d0bef5f0d01addbdbaa293b2f0a4d211471c1cdfdf207b",
+      "ckbReceiptTxHash": "0x532acecf9ad93bf4d8b249ca5befc04851bbb60b61ed098461f355ad3a9edfdd",
       "ckbTxStatus": "committed",
       "cellAsset": "nUSD",
       "sha256Valid": true,
       "dockKeyMadeByClient": true
     },
     "walletFundedPayoutAndRefund": {
-      "loadId": "NT-5241",
+      "loadId": "NT-4455",
       "fundingRequiredCkb": 107,
-      "fundingRequiredCkbExact": "107.08213623",
-      "depositTx": "0x93c55ffd5006be161bce9acc480b127fb8fc39631c199bc2a67c067c5be14b77",
+      "fundingRequiredCkbExact": "107.03474377",
+      "depositTx": "0xa8b018a7505550c922930ab33e600080952af6844fd5a30cb55f1fd4291cf205",
       "lockRefusedWithoutDeposit": "FUNDING_REQUIRED",
       "lockRefusedUntilCarrierConfirmed": "CARRIER_ADDRESS_UNCONFIRMED",
       "dispatcherTokenCannotSetPayoutAddress": 403,
       "carrierInviteTokenSwappedOnClaim": 403,
       "depositReuseRefusedHttpStatus": 409,
       "funderIsUserWallet": true,
-      "payoutTx": "0xf23b69f1a54cbd461d5f58a9aa584ecae37d49a7b75609a076b01539293fd0d0",
+      "payoutTx": "0xf99eb3c7df056a1b573e2dc6f87b84abf132d927ff94f3502f2c2de047925580",
       "carrierNetCkb": 100,
       "detentionTotalCkb": 2,
       "carrierAddressBalanceCkb": "102",
-      "refundLoadId": "NT-4534",
-      "refundDepositTx": "0x7fbc368eb099260d0430a8e7baa6054973355a8cee397fefc3b350ec63f7c4bf",
-      "refundTx": "0x2b7c757f79eba9e592f800ead43cb977b06067c14e40241110a887ee120fa7fe",
-      "refundOutputCkb": "106.99934017",
-      "userWalletBalanceBeforeCkb": "771.82361659"
+      "refundLoadId": "NT-8043",
+      "refundDepositTx": "0xb26747191e8035a2fd0f2acd6e17a27b283b7f0479825e8b190d90c730eb40a5",
+      "refundTx": "0x36c069234a381459ade85d3f92f1ef1add23daded4715c1b4c935e0843871df5",
+      "refundOutputCkb": "107.0929965",
+      "userWalletBalanceBeforeCkb": "557.66818427"
     },
     "rejectionReview": {
-      "contestedLoadId": "NT-6070",
-      "depositTx": "0x66da7142e4fc6f7a3686d3382085efccce1f8abb01c6fbdc177c0be4404e9915",
+      "contestedLoadId": "NT-8486",
+      "depositTx": "0x4afbf268f4532adaaa0d7492dab6bc4ed068df1122ac50435eb761f1675a594c",
       "heldDuringReview": "in_review",
       "dispatcherContestRefusedHttpStatus": 403,
+      "evidenceItemsRead": 2,
+      "dispatcherEvidenceRefusedHttpStatus": 403,
+      "strangerEvidenceReadRefusedHttpStatus": 403,
       "wrongOperatorKeyRefusedHttpStatus": 401,
       "operatorOutcome": "pay_carrier",
-      "disputePayoutTx": "0x89797d75c73795110e720220f0dc33d76a77abd8bdd202bd993a1027ba7c02df",
+      "disputePayoutTx": "0xfb0e81f2bb88f8ff372c8b35b301cc65b6c4b4212618b6c80e2b525cace95a14",
       "carrierBalanceCkb": "100",
-      "uncontestedLoadId": "NT-3016",
-      "uncontestedDepositTx": "0xc2463b32ed0d680a040e4cb53821d49ae6d06141e6e347b88bac1eaf90545414",
-      "uncontestedRefundTx": "0x6b643c97c8073c9a33f9aa326b143845b4f6da10c51d749d9761ae142178e431",
+      "uncontestedLoadId": "NT-1161",
+      "uncontestedDepositTx": "0x8e099ea77c85c690ffadc72d21174a715af0b3a4b14efaa413102943529cffd3",
+      "uncontestedRefundTx": "0x0c2616cbd16365c7c2386c4705b9876935ea105b03bcb1cf30cc49f2f116bb7b",
       "uncontestedResolution": "no_contest"
     }
   }
