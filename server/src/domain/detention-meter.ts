@@ -11,6 +11,8 @@ export interface DetentionMeterOptions {
   tickIntervalMs: number;
   maxTicks: number;
   countdownStepMs?: number;
+  /** Ticks already sent before a server restart, so numbering and the cap carry on. */
+  ticksAlreadySent?: number;
 }
 
 /**
@@ -41,7 +43,7 @@ export class DetentionMeter {
       timer: null as NodeJS.Timeout | null,
       stopped: false,
       inFlightTick: false,
-      ticksSent: 0,
+      ticksSent: options.ticksAlreadySent ?? 0,
     };
     this.sessions.set(loadId, session);
 
