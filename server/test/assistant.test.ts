@@ -193,7 +193,8 @@ describe("Assistant provider call", () => {
     assert.equal(headers.Authorization, `Bearer ${KEY}`);
     assert.equal(headers["X-Title"], "Neto");
     assert.equal(sent.body.model, "google/gemini-3.8-flash");
-    assert.equal(sent.body.max_tokens, 600);
+    assert.equal(sent.body.max_tokens, 2000);
+    assert.deepEqual(sent.body.reasoning, { effort: "low" });
     assert.equal(sent.body.stream, false);
     assert.ok(!("tools" in sent.body));
     assert.ok(sent.init.signal, "a timeout signal is set");

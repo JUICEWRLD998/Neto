@@ -7,7 +7,9 @@ const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 
 const MAX_MESSAGE_CHARS = 1000;
 const MAX_HISTORY_TURNS = 6;
-const MAX_REPLY_TOKENS = 600;
+// Gemini Flash spends most of its budget on hidden reasoning, so a small limit cut answers off mid-sentence
+// (measured: 301 of 351 completion tokens were reasoning). Low effort plus a roomy limit keeps answers whole.
+const MAX_REPLY_TOKENS = 2000;
 const UPSTREAM_TIMEOUT_MS = 25_000;
 const MAX_REPLY_CHARS = 4000;
 /** Per IP: 20 questions in 10 minutes. Each one costs a real model call. */
@@ -216,7 +218,7 @@ export class Assistant {
           "Content-Type": "application/json",
           "X-Title": "Neto",
         },
-        body: JSON.stringify({ model: this.model(), messages, max_tokens: MAX_REPLY_TOKENS, stream: false, temperature: 0.3 }),
+        body: JSON.stringify({ model: this.model(), messages, max_tokens: MAX_REPLY_TOKENS, reasoning: { effort: "low" }, stream: false, temperature: 0.3 }),
         signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       });
       if (!res.ok) return upstreamFailure();
