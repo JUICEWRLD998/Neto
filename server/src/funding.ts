@@ -128,6 +128,7 @@ export class FundingService {
       resolution: d.resolution as LoadDispute["resolution"],
       resolutionNote: d.resolutionNote,
       carrierPaidCkb: d.carrierPaidShannons ? ckbText(BigInt(d.carrierPaidShannons)) : null,
+      evidenceCount: this.db.countEvidence(loadId),
     };
   }
 
@@ -381,6 +382,27 @@ export class FundingService {
       "info",
       "Carrier contested the rejection",
       `The refund is held until an operator decides. Carrier says: ${note}`
+    );
+    this.host.broadcast();
+  }
+
+  /** The dock or the carrier attaches a note and an optional photo while the rejection is under review or contested. */
+  addEvidence(load: LoadRecord, party: "dock" | "carrier", note: string, image: { mime: string; base64: string } | null, maxPerParty: number): void {
+    const row = this.db.getFunding(load.id);
+    if (load.status !== "CANCELLED" || (row?.status !== "in_review" && row?.status !== "disputed")) {
+      throw new CoordinatorError(409, "NOT_UNDER_REVIEW", "Evidence can be added only while a rejection is under review or contested");
+    }
+    if (this.db.countEvidence(load.id, party) >= maxPerParty) {
+      throw new CoordinatorError(409, "EVIDENCE_LIMIT", `Each side can add at most ${maxPerParty} items`);
+    }
+    this.db.insertEvidence({ loadId: load.id, party, note, imageMime: image?.mime ?? null, imageB64: image?.base64 ?? null });
+    this.refresh(load);
+    this.host.event(
+      load,
+      party,
+      "info",
+      `${party === "dock" ? "Dock" : "Carrier"} added evidence${image ? " with a photo" : ""}`,
+      note
     );
     this.host.broadcast();
   }

@@ -37,6 +37,26 @@ export function disputeWindowMinutes(): number {
   return Number.isFinite(n) && n >= 0 ? n : 60;
 }
 
+/** Where database backups go. Default: a backups folder next to the database. */
+export function backupDir(): string {
+  const v = process.env.NETO_BACKUP_DIR?.trim();
+  return v ? v : "data/backups";
+}
+
+/** Minutes between database backups. 0 switches them off. Default 360 (6 hours). */
+export function backupEveryMinutes(): number {
+  const raw = process.env.NETO_BACKUP_EVERY_MINUTES;
+  if (raw === undefined || raw.trim() === "") return 360;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : 360;
+}
+
+/** How many backups to keep. Default 14. */
+export function backupKeep(): number {
+  const n = Number(process.env.NETO_BACKUP_KEEP);
+  return Number.isInteger(n) && n >= 1 ? n : 14;
+}
+
 /** The most deposits Neto holds at once, in whole CKB. Default 3000. */
 export function maxCustodyCkb(): number {
   const n = Number(process.env.NETO_MAX_CUSTODY_CKB);

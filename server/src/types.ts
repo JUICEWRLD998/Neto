@@ -47,6 +47,8 @@ export interface LoadDispute {
   resolutionNote: string | null;
   /** CKB sent to the carrier by the resolution. Null when none. */
   carrierPaidCkb: string | null;
+  /** Notes and photos the dock and the carrier attached. Read them with GET /api/loads/:id/evidence. */
+  evidenceCount: number;
 }
 
 /** Public view of a load's deposit. `verified` after settle or cancel means the payout or refund is still being sent. */

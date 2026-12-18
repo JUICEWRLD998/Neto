@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { ccc } from "@ckb-ccc/core";
 import cors from "@fastify/cors";
+import type { BackupService } from "./backup.js";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { Assistant } from "./assistant.js";
 import { ASSETS, carrierNetProblem, isAsset } from "./assets.js";
@@ -23,6 +24,8 @@ export interface AppOptions {
   trustProxy?: boolean;
   /** The question-answering assistant. Default: built from the repository docs and the OpenRouter settings in the environment. */
   assistant?: Assistant;
+  /** Timed database backups. Its status shows on /api/health. */
+  backup?: BackupService;
 }
 
 type IdParams = { Params: { id: string } };
@@ -67,6 +70,16 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
     if (!timingSafeEqual(a, b)) {
       return reply.code(401).send({ error: "This action needs the server's admin key", code: "ADMIN_REQUIRED" });
     }
+  };
+
+  /** True when a real NETO_ADMIN_TOKEN is set and the request carries it. Demo tools never count. */
+  const isOperator = (request: FastifyRequest): boolean => {
+    const key = adminToken();
+    if (!key) return false;
+    const given = request.headers["x-neto-admin"];
+    const a = Buffer.from(createHash("sha256").update(typeof given === "string" ? given : "").digest("hex"));
+    const b = Buffer.from(createHash("sha256").update(key).digest("hex"));
+    return timingSafeEqual(a, b);
   };
 
   // Moves money, so it never opens up for demo tools: it needs a real NETO_ADMIN_TOKEN and the matching header.
@@ -120,6 +133,7 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
       demoTools: snap.demoTools,
       deposit: snap.deposit,
       nodes: snap.nodes.map((n) => ({ role: n.role, nodeName: n.nodeName, pubkey: n.pubkey })),
+      backup: options.backup ? options.backup.status() : { enabled: false },
       timestamp: new Date().toISOString(),
     };
   });
@@ -599,6 +613,40 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
       }
     }
   );
+
+  // The dock or the carrier adds a note and an optional small photo while a rejection is under review.
+  app.post<IdParams & { Body: { note?: string; image?: string } }>("/api/loads/:id/evidence", async (request, reply) => {
+    try {
+      const header = request.headers["x-neto-token"];
+      const token = typeof header === "string" ? header : "";
+      if (!token) return reply.code(401).send({ error: "This action needs an access token", code: "TOKEN_REQUIRED" });
+      const id = request.params.id;
+      const party = coordinator.checkToken(id, "dock", token) ? "dock" : coordinator.checkToken(id, "carrier", token) ? "carrier" : null;
+      if (!party) {
+        return reply.code(403).send({ error: "Only the dock or the carrier can add evidence", code: "TOKEN_INVALID" });
+      }
+      const load = coordinator.addDisputeEvidence(id, party, request.body?.note, request.body?.image);
+      return { load, state: coordinator.getSnapshot() };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  // The people on the load, and the operator, can read the evidence.
+  app.get<IdParams>("/api/loads/:id/evidence", async (request, reply) => {
+    try {
+      const header = request.headers["x-neto-token"];
+      const token = typeof header === "string" ? header : "";
+      const id = request.params.id;
+      const isParty = token !== "" && (["owner", "dock", "carrier"] as TokenRole[]).some((r) => coordinator.checkToken(id, r, token));
+      if (!isParty && !isOperator(request)) {
+        return reply.code(token ? 403 : 401).send({ error: "Only the people on this load or the operator can read evidence", code: token ? "TOKEN_INVALID" : "TOKEN_REQUIRED" });
+      }
+      return { items: coordinator.listDisputeEvidence(id) };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
 
   // The operator decides a contested rejection: refund, pay the carrier, or split.
   app.post<IdParams & { Body: { outcome?: string; carrierPayCkb?: number; note?: string } }>(

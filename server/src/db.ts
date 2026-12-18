@@ -110,6 +110,17 @@ export class NetoDatabase {
         carrier_paid_shannons TEXT
       );
 
+      -- Notes and small photos the dock and the carrier attach while a rejection is under review.
+      CREATE TABLE IF NOT EXISTS dispute_evidence (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        load_id TEXT NOT NULL,
+        party TEXT NOT NULL,
+        note TEXT NOT NULL,
+        image_mime TEXT,
+        image_b64 TEXT,
+        created_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS webhooks (
         id TEXT PRIMARY KEY,
         url TEXT NOT NULL,
@@ -214,6 +225,35 @@ export class NetoDatabase {
   getFundingByTx(txHash: string): FundingRow | null {
     const r = this.db.prepare(`SELECT * FROM load_funding WHERE tx_hash = ?`).get(txHash);
     return r ? this.fundingFrom(r as Record<string, unknown>) : null;
+  }
+
+  insertEvidence(row: { loadId: string; party: "dock" | "carrier"; note: string; imageMime: string | null; imageB64: string | null }): void {
+    this.db
+      .prepare(`INSERT INTO dispute_evidence (load_id, party, note, image_mime, image_b64, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(row.loadId, row.party, row.note, row.imageMime, row.imageB64, new Date().toISOString());
+  }
+
+  countEvidence(loadId: string, party?: "dock" | "carrier"): number {
+    const r = (party
+      ? this.db.prepare(`SELECT COUNT(*) AS n FROM dispute_evidence WHERE load_id = ? AND party = ?`).get(loadId, party)
+      : this.db.prepare(`SELECT COUNT(*) AS n FROM dispute_evidence WHERE load_id = ?`).get(loadId)) as { n: number };
+    return r.n;
+  }
+
+  listEvidence(loadId: string): Array<{ id: number; party: "dock" | "carrier"; note: string; imageDataUrl: string | null; createdAt: string }> {
+    const rows = this.db.prepare(`SELECT * FROM dispute_evidence WHERE load_id = ? ORDER BY id`).all(loadId) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: r.id as number,
+      party: r.party as "dock" | "carrier",
+      note: r.note as string,
+      imageDataUrl: r.image_b64 ? `data:${r.image_mime as string};base64,${r.image_b64 as string}` : null,
+      createdAt: r.created_at as string,
+    }));
+  }
+
+  /** Writes a consistent copy of the whole database to a new file. The server keeps running. */
+  vacuumInto(file: string): void {
+    this.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
   }
 
   insertDispute(row: Pick<DisputeRow, "loadId" | "reason" | "rejectedAt" | "reviewUntil">): void {

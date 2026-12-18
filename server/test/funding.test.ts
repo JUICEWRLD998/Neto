@@ -889,4 +889,54 @@ describe("Rejection review, contest and operator decision", () => {
     assert.equal(late.statusCode, 409);
     assert.equal(late.json().code, "NOT_IN_DISPUTE");
   });
+
+  // 1x1 transparent png
+  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+  it("lets the dock and the carrier add evidence, and shows it only to the people on the load and the operator", async () => {
+    process.env.NETO_ADMIN_TOKEN = ADMIN;
+    const { call, tokens, load, stateLoad, app } = await rejectedLoad();
+    const dockAdds = await call("POST", `/api/loads/${load.id}/evidence`, tokens.dock, { note: "Photo of the crushed pallets", image: PNG });
+    assert.equal(dockAdds.statusCode, 200, dockAdds.body);
+    const carrierAdds = await call("POST", `/api/loads/${load.id}/evidence`, tokens.carrier, { note: "Loaded and strapped at pickup" });
+    assert.equal(carrierAdds.statusCode, 200, carrierAdds.body);
+    assert.equal((await stateLoad(load.id)).funding?.dispute?.evidenceCount, 2);
+
+    // The dispatcher cannot add evidence for either side.
+    assert.equal((await call("POST", `/api/loads/${load.id}/evidence`, tokens.owner, { note: "mine" })).statusCode, 403);
+    assert.equal((await call("POST", `/api/loads/${load.id}/evidence`, undefined, { note: "mine" })).statusCode, 401);
+
+    // Anyone on the load can read it. A stranger cannot.
+    const read = await call("GET", `/api/loads/${load.id}/evidence`, tokens.owner);
+    assert.equal(read.statusCode, 200);
+    const items = read.json().items as Array<{ party: string; note: string; imageDataUrl: string | null }>;
+    assert.deepEqual(items.map((i) => i.party), ["dock", "carrier"]);
+    assert.equal(items[0].imageDataUrl, PNG);
+    assert.equal(items[1].imageDataUrl, null);
+    assert.equal((await call("GET", `/api/loads/${load.id}/evidence`)).statusCode, 401);
+    assert.equal((await call("GET", `/api/loads/${load.id}/evidence`, "f".repeat(64))).statusCode, 403);
+    const op = await app.inject({ method: "GET", url: `/api/loads/${load.id}/evidence`, headers: { "x-neto-admin": ADMIN } });
+    assert.equal(op.statusCode, 200);
+    const wrongOp = await app.inject({ method: "GET", url: `/api/loads/${load.id}/evidence`, headers: { "x-neto-admin": "wrong" } });
+    assert.equal(wrongOp.statusCode, 401);
+  });
+
+  it("refuses bad notes, bad or large photos, too many items, and evidence after the decision", async () => {
+    process.env.NETO_ADMIN_TOKEN = ADMIN;
+    const { call, tokens, load, resolve, coord } = await rejectedLoad();
+    const post = (payload: object, token = tokens.dock) => call("POST", `/api/loads/${load.id}/evidence`, token, payload);
+    assert.equal((await post({ note: " " })).json().code, "NOTE_REQUIRED");
+    assert.equal((await post({ note: "ok note", image: "data:text/html;base64,PGI+" })).json().code, "INVALID_IMAGE");
+    assert.equal((await post({ note: "ok note", image: "not a data url" })).json().code, "INVALID_IMAGE");
+    const big = "data:image/png;base64," + "A".repeat(420_000);
+    assert.equal((await post({ note: "ok note", image: big })).json().code, "IMAGE_TOO_LARGE");
+    for (let i = 0; i < 5; i++) assert.equal((await post({ note: `item ${i + 1}` })).statusCode, 200);
+    assert.equal((await post({ note: "one too many" })).json().code, "EVIDENCE_LIMIT");
+    // The carrier has its own allowance.
+    assert.equal((await post({ note: "carrier item" }, tokens.carrier)).statusCode, 200);
+
+    assert.equal((await resolve({ outcome: "refund" })).statusCode, 200);
+    await coord.whenFundingIdle();
+    assert.equal((await post({ note: "too late" }, tokens.carrier)).json().code, "NOT_UNDER_REVIEW");
+  });
 });

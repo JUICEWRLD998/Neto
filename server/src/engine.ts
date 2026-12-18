@@ -14,6 +14,7 @@ import {
   type CkbChain,
 } from "./ckb/transfer.js";
 import { demoToolsEnabled, disputeWindowMinutes, holdTtlMinutes } from "./config.js";
+import { MAX_ITEMS_PER_PARTY, parseImage, parseNote } from "./evidence.js";
 import { NetoDatabase } from "./db.js";
 import { ConsigneeVault } from "./domain/consignee-vault.js";
 import { DetentionMeter } from "./domain/detention-meter.js";
@@ -1336,6 +1337,18 @@ export class NetoCoordinator {
     return load;
   }
 
+  /** The dock or the carrier attaches evidence to a rejection that is under review. */
+  addDisputeEvidence(loadId: string, party: "dock" | "carrier", noteInput: unknown, imageInput: unknown): LoadRecord {
+    const load = this.getLoadOrThrow(loadId);
+    this.funding.addEvidence(load, party, parseNote(noteInput), parseImage(imageInput), MAX_ITEMS_PER_PARTY);
+    return load;
+  }
+
+  listDisputeEvidence(loadId: string) {
+    this.getLoadOrThrow(loadId);
+    return this.db.listEvidence(loadId);
+  }
+
   /** The carrier contests a dock rejection while its review window is open. */
   contestRejection(loadId: string, note: unknown): LoadRecord {
     const load = this.getLoadOrThrow(loadId);
@@ -1466,6 +1479,11 @@ export class NetoCoordinator {
     } finally {
       this.expiring.delete(load.id);
     }
+  }
+
+  /** The database, so the process that starts the server can schedule backups of it. */
+  get database(): NetoDatabase {
+    return this.db;
   }
 
   shutdown() {

@@ -1,5 +1,7 @@
 import { loadDotEnv } from "./env.js";
 import { buildApp } from "./app.js";
+import { BackupService } from "./backup.js";
+import { backupDir, backupEveryMinutes, backupKeep } from "./config.js";
 import { createPodCellMinter } from "./ckb/pod-cell.js";
 import { NetoCoordinator } from "./engine.js";
 import { createSettlementGateway } from "./fiber/gateway.js";
@@ -15,7 +17,11 @@ const podCellMinter = createPodCellMinter();
 const coordinator = new NetoCoordinator(gateway, { podCellMinter });
 await coordinator.init();
 
+const backup = new BackupService(coordinator.database, backupDir(), backupKeep(), backupEveryMinutes() * 60_000);
+backup.start();
+
 const app = await buildApp(coordinator, {
+  backup,
   logger: true,
   trustProxy: process.env.NETO_TRUST_PROXY === "1",
 });
@@ -30,6 +36,7 @@ app.log.info(
 );
 
 const shutdown = async () => {
+  backup.stop();
   coordinator.shutdown();
   await app.close();
   process.exit(0);
