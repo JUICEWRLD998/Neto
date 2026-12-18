@@ -1,6 +1,6 @@
 # Neto
 
-Automated reviewers: start at [AGENT.md](./AGENT.md). Deeper notes: [docs/TRUST-MODEL.md](./docs/TRUST-MODEL.md), [docs/FAILURE-MODES.md](./docs/FAILURE-MODES.md), [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
+Automated reviewers: start at [AGENT.md](./AGENT.md). Deeper notes: [docs/TRUST-MODEL.md](./docs/TRUST-MODEL.md), [docs/FAILURE-MODES.md](./docs/FAILURE-MODES.md), [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md). The problem, with sources: [docs/MARKET.md](./docs/MARKET.md).
 
 Neto is a freight escrow on the Fiber Network. A shipper locks the payment for a brokered load across three hops (shipper, broker, carrier). The lock is tied to a key that is created on the receiving dock's own device. When the dock releases that key, the carrier is paid, and the broker's disclosed fee is paid in the same step. The result is written to CKB as a receipt cell. Built for the Show Me the Use Case: Fiber Network Product Hackathon.
 
@@ -41,6 +41,8 @@ Who can move the money:
 | Dispatcher or shipper | No | It can lock and cannot release. It never holds R. |
 | Neto's server | No | It sees H at registration and R only when R is presented at release. It refuses any R that does not hash to H. |
 | Someone posing as the carrier | Not through Neto, if the dock checks the truck | The USDOT number on the truck does not match the payee, so the dock keeps R. |
+
+The carrier says where it is paid: for a wallet-funded load the payout address is confirmed by the carrier from its own link, and the dispatcher cannot set or change it. A load cannot lock before that.
 
 What Neto does not do: prove who the payee carrier really is. The dispatcher types the payee's USDOT number. The dock checks the truck against that number. See [docs/TRUST-MODEL.md](./docs/TRUST-MODEL.md) for what this stops and what it does not.
 

@@ -112,13 +112,13 @@ const ENDPOINTS: Endpoint[] = [
     method: "POST",
     path: "/api/loads",
     summary:
-      "Create a load. It starts as a draft that waits for a verified deposit and for the dock to register its release hash. CKB loads are wallet-funded by default: carrierAddress (a ckt1 testnet address) is required, carrierNetCkb must be at least 100, and the response carries the exact deposit: fundingRequiredShannons (a string, 1 CKB = 100000000) and fundingRequiredCkbExact (the same with 8 decimals). The shipper sends exactly that, see the deposit rule below. nUSD loads are funded from Neto's test pool. The response carries the load's two access tokens (owner and dock) once; the server keeps only their hashes. dispatchImmediately with paymentHash (H = SHA256(R) generated on the dock's device) is for pool-funded loads: a wallet-funded load has no deposit yet, so create it as a draft. The server never sees R.",
+      "Create a load. It starts as a draft that waits for a verified deposit and for the dock to register its release hash. CKB loads are wallet-funded by default: carrierAddress (a ckt1 testnet address) is optional because the carrier confirms its own payout address, carrierNetCkb must be at least 100, and the response carries the exact deposit: fundingRequiredShannons (a string, 1 CKB = 100000000) and fundingRequiredCkbExact (the same with 8 decimals). The shipper sends exactly that, see the deposit rule below. nUSD loads are funded from Neto's test pool. The response carries the load's three access tokens (owner, dock and carrier) once; the server keeps only their hashes. dispatchImmediately with paymentHash (H = SHA256(R) generated on the dock's device) is for pool-funded loads: a wallet-funded load has no deposit yet, so create it as a draft. The server never sees R.",
     body: `{
   "shipperName": "<shipper legal name>",
   "brokerName": "<your brokerage>",
   "carrierName": "<carrier legal name>",
   "carrierDot": "1234567",    // payee USDOT, checked at the door
-  "carrierAddress": "ckt1q…", // required for wallet-funded loads: Neto pays the carrier here on chain
+  "carrierAddress": "ckt1q…", // optional proposal. The carrier confirms its own payout address before the lock
   "origin": "Dallas, TX",
   "destination": "Memphis, TN",
   "equipment": "53' Dry Van",
@@ -207,6 +207,20 @@ const ENDPOINTS: Endpoint[] = [
     curl: `curl -X POST $NETO/api/loads/1042/refund-retry \\
   -H "X-Neto-Token: $OWNER_TOKEN"`,
     response: `{ "load": { "id": "1042", "funding": { "status": "refunded", "refundTx": "0x…" } }, "state": { "…": "snapshot" } }`,
+  },
+  {
+    id: "carrier-address",
+    method: "POST",
+    path: "/api/loads/:id/carrier-address",
+    auth: "Carrier token",
+    summary:
+      "The carrier says where it gets paid. Only while the load is a draft; calling again replaces the address. The dispatcher's owner token is refused (403). A wallet-funded load cannot lock until this has been called: dispatch returns 409 CARRIER_ADDRESS_UNCONFIRMED. An invalid address returns 400 INVALID_ADDRESS. After the lock the address is fixed (409 CARRIER_ADDRESS_LOCKED). The carrier's invite link is /carrier/:id#t=<token>; opening it calls POST /api/loads/:id/carrier-claim, which swaps the invite token for a fresh one.",
+    body: `{ "address": "ckt1q…" }`,
+    curl: `curl -X POST $NETO/api/loads/1042/carrier-address \\
+  -H "Content-Type: application/json" \\
+  -H "X-Neto-Token: $CARRIER_TOKEN" \\
+  -d '{"address":"ckt1q…"}'`,
+    response: `{ "load": { "id": "1042", "carrierAddress": "ckt1q…", "carrierAddressConfirmedAt": "2026-12-18T10:00:00.000Z" }, "state": { "…": "snapshot" } }`,
   },
   {
     id: "dock-hash",

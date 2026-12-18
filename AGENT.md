@@ -92,7 +92,7 @@ The event lists nine criteria and has not published weights. Same names as the a
 - Claim: the release key is made on the dock's device; the server sees H and sees R only at release; the server refuses an R that does not hash to H; tokens are stored as hashes.
 - Evidence: key creation `client/src/lib/dock-key.ts:43` (`createDockKey`). Key check `server/src/domain/consignee-vault.ts:41` (`assertRelease`). Token issue and check: `issueTokens`, `checkToken` in `server/src/engine.ts`. Guards: `requireRole` in `server/src/app.ts`. Tests: `server/test/access.test.ts:70` (role tokens), `:177` (dock-first hash), `:145` (release is tokenless, R is the capability).
 - Check: `pnpm test`.
-- Gaps: `docs/TRUST-MODEL.md` "Residual risks". The dispatcher receives both tokens at creation (the dock link is single use, so a dispatcher who opens it first can pose as the dock). Webhook routes need `NETO_ADMIN_TOKEN`.
+- Gaps: `docs/TRUST-MODEL.md` "Residual risks". The dispatcher receives all three tokens at creation: owner, dock and carrier. The dock and carrier links are single use, so a dispatcher who opens one first can pose as that role. For the carrier that means the dispatcher could enter their own payout address. The carrier would then see it already confirmed on its own link. Webhook routes need `NETO_ADMIN_TOKEN`.
 
 ### User friendliness
 

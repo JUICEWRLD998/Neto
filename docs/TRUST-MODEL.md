@@ -16,6 +16,8 @@ Access is by tokens and by R. There are no user accounts.
 |---|---|---|
 | Create a load | `POST /api/loads` | Anyone who can reach the API, limited to `NETO_MAX_LOADS_PER_HOUR` per client IP (default 20). The caller receives the owner token and the dock token once. |
 | Register the dock's H | `POST /api/loads/:id/dock-hash` | Dock token, only while the load is a draft |
+| Swap the carrier invite token | `POST /api/loads/:id/carrier-claim` | Carrier invite token. Returns a fresh token, so the link the dispatcher holds stops working. |
+| Confirm the payout address | `POST /api/loads/:id/carrier-address` | Carrier token, only while the load is a draft. The dispatcher's owner token is refused. |
 | Lock escrow | `POST /api/loads/:id/dispatch` | Owner token. Refused with `DOCK_HASH_MISSING` until H exists. |
 | Confirm arrival | `POST /api/loads/:id/arrive-dock` | Dock token |
 | Check the carrier at the door | `POST /api/loads/:id/carrier-check` | Dock token |
@@ -123,7 +125,7 @@ What limits that custody:
 - The server accepts a deposit only after it reads the transaction from a CKB node: committed, one output paid to the deposit address of exactly the amount that belongs to this load, not used for another load. The paying address is read from the first input, because the refund goes back there.
 - The money cannot move to the carrier without the dock's key R, which the server never holds before release. The broker never holds it at all.
 - A rejected or cancelled load is refunded on chain to the paying address, minus detention already streamed and a 0.001 CKB fee reserve. A refund that fails is retried three times and then shown as failed with a retry endpoint.
-- After a hosted settle, Neto sends the carrier's net plus detention on chain to the payout address given with the load. A failed payout never undoes the Fiber settlement.
+- After a hosted settle, Neto sends the carrier's net plus detention on chain to the payout address the carrier confirmed. A wallet-funded load cannot lock until it has (`409 CARRIER_ADDRESS_UNCONFIRMED`), and the address cannot change after the lock (`409 CARRIER_ADDRESS_LOCKED`). A dispatcher may propose an address at creation, but the carrier still has to confirm it. This stops a dispatcher from routing the carrier's pay to their own wallet. It does not prove the wallet belongs to the carrier's company: whoever holds the carrier link types the address. A failed payout never undoes the Fiber settlement.
 
 What it does not limit:
 
