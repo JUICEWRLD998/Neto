@@ -26,6 +26,17 @@ export function holdTtlMinutes(): number {
   return Number.isFinite(n) && n >= 1 ? n : 1380;
 }
 
+/**
+ * How long the refund of a rejected wallet load waits, so the carrier can contest the rejection.
+ * 0 refunds at once. Default 60 minutes.
+ */
+export function disputeWindowMinutes(): number {
+  const raw = process.env.NETO_DISPUTE_WINDOW_MINUTES;
+  if (raw === undefined || raw.trim() === "") return 60;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : 60;
+}
+
 /** The most deposits Neto holds at once, in whole CKB. Default 3000. */
 export function maxCustodyCkb(): number {
   const n = Number(process.env.NETO_MAX_CUSTODY_CKB);

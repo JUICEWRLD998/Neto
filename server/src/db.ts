@@ -4,6 +4,19 @@ import { DatabaseSync } from "node:sqlite";
 import type { DetentionTick, FundingStatus, LoadRecord, PodReceipt, TimelineEvent, TokenRole } from "./types.js";
 
 /** One deposit row. amountCkb is a decimal string ("108.5") so the exact shannon amount survives. */
+export interface DisputeRow {
+  loadId: string;
+  reason: string;
+  rejectedAt: string;
+  reviewUntil: string;
+  contestedAt: string | null;
+  contestNote: string | null;
+  resolvedAt: string | null;
+  resolution: string | null;
+  resolutionNote: string | null;
+  carrierPaidShannons: string | null;
+}
+
 export interface FundingRow {
   loadId: string;
   txHash: string;
@@ -81,6 +94,20 @@ export class NetoDatabase {
         error TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
+      );
+
+      -- A dock rejection of a wallet-funded load: the review window, the carrier's contest and the operator's decision.
+      CREATE TABLE IF NOT EXISTS load_disputes (
+        load_id TEXT PRIMARY KEY,
+        reason TEXT NOT NULL,
+        rejected_at TEXT NOT NULL,
+        review_until TEXT NOT NULL,
+        contested_at TEXT,
+        contest_note TEXT,
+        resolved_at TEXT,
+        resolution TEXT,
+        resolution_note TEXT,
+        carrier_paid_shannons TEXT
       );
 
       CREATE TABLE IF NOT EXISTS webhooks (
@@ -187,6 +214,55 @@ export class NetoDatabase {
   getFundingByTx(txHash: string): FundingRow | null {
     const r = this.db.prepare(`SELECT * FROM load_funding WHERE tx_hash = ?`).get(txHash);
     return r ? this.fundingFrom(r as Record<string, unknown>) : null;
+  }
+
+  insertDispute(row: Pick<DisputeRow, "loadId" | "reason" | "rejectedAt" | "reviewUntil">): void {
+    this.db
+      .prepare(`INSERT INTO load_disputes (load_id, reason, rejected_at, review_until) VALUES (?, ?, ?, ?)`)
+      .run(row.loadId, row.reason, row.rejectedAt, row.reviewUntil);
+  }
+
+  getDispute(loadId: string): DisputeRow | null {
+    const r = this.db.prepare(`SELECT * FROM load_disputes WHERE load_id = ?`).get(loadId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!r) return null;
+    const s = (k: string) => (r[k] as string | null) ?? null;
+    return {
+      loadId: r.load_id as string,
+      reason: r.reason as string,
+      rejectedAt: r.rejected_at as string,
+      reviewUntil: r.review_until as string,
+      contestedAt: s("contested_at"),
+      contestNote: s("contest_note"),
+      resolvedAt: s("resolved_at"),
+      resolution: s("resolution"),
+      resolutionNote: s("resolution_note"),
+      carrierPaidShannons: s("carrier_paid_shannons"),
+    };
+  }
+
+  /** A key left out of the patch keeps its stored value. */
+  updateDispute(
+    loadId: string,
+    patch: Partial<Pick<DisputeRow, "contestedAt" | "contestNote" | "resolvedAt" | "resolution" | "resolutionNote" | "carrierPaidShannons">>
+  ): void {
+    this.db
+      .prepare(
+        `UPDATE load_disputes SET contested_at = COALESCE(?, contested_at), contest_note = COALESCE(?, contest_note),
+           resolved_at = COALESCE(?, resolved_at), resolution = COALESCE(?, resolution),
+           resolution_note = COALESCE(?, resolution_note), carrier_paid_shannons = COALESCE(?, carrier_paid_shannons)
+         WHERE load_id = ?`
+      )
+      .run(
+        patch.contestedAt ?? null,
+        patch.contestNote ?? null,
+        patch.resolvedAt ?? null,
+        patch.resolution ?? null,
+        patch.resolutionNote ?? null,
+        patch.carrierPaidShannons ?? null,
+        loadId
+      );
   }
 
   /** A null payoutTx or refundTx keeps the stored value. `error` is replaced every time, so any new state clears an old reason. */

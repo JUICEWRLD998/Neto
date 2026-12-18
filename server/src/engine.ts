@@ -13,7 +13,7 @@ import {
   SandboxCkbChain,
   type CkbChain,
 } from "./ckb/transfer.js";
-import { demoToolsEnabled, holdTtlMinutes } from "./config.js";
+import { demoToolsEnabled, disputeWindowMinutes, holdTtlMinutes } from "./config.js";
 import { NetoDatabase } from "./db.js";
 import { ConsigneeVault } from "./domain/consignee-vault.js";
 import { DetentionMeter } from "./domain/detention-meter.js";
@@ -133,6 +133,8 @@ export interface CoordinatorOptions {
   fundingTiming?: Partial<FundingTiming>;
   /** How long a lock may wait for the dock. Default: NETO_HOLD_TTL_MINUTES, then 23 hours. */
   holdTtlMs?: number;
+  /** How long the refund of a rejected wallet load waits for a contest. Default: NETO_DISPUTE_WINDOW_MINUTES, then 60 minutes. 0 refunds at once. */
+  disputeWindowMs?: number;
   /** How often the expiry watcher looks for holds past their time. 0 switches it off. Default 30 s. */
   expiryCheckMs?: number;
   /** The clock the expiry watcher and the lock time use, so tests can move time. */
@@ -177,8 +179,12 @@ export class NetoCoordinator {
     this.funding = new FundingService(
       this.db,
       chain,
-      { event: (...args) => this.pushEvent(...args), broadcast: () => this.broadcast() },
-      { ...DEFAULT_FUNDING_TIMING, ...options.fundingTiming }
+      { event: (...args) => this.pushEvent(...args), broadcast: () => this.broadcast(), now: () => this.now() },
+      {
+        ...DEFAULT_FUNDING_TIMING,
+        reviewWindowMs: options.disputeWindowMs ?? disputeWindowMinutes() * 60_000,
+        ...options.fundingTiming,
+      }
     );
     this.custody = new CustodyMonitor(() => ({
       db: this.db,
@@ -1324,9 +1330,23 @@ export class NetoCoordinator {
       `Inspector ${inspectorName} rejected load. Hold Invoice cancelled on Carrier node; Shipper's ${load.shipperTotalCkb} ${load.asset} unlocked instantaneously.`
     );
 
-    this.funding.startRefund(load);
+    this.funding.startRejectionReview(load, reason);
     this.broadcast();
     this.webhooks.notifyLoad("load.cancelled", load);
+    return load;
+  }
+
+  /** The carrier contests a dock rejection while its review window is open. */
+  contestRejection(loadId: string, note: unknown): LoadRecord {
+    const load = this.getLoadOrThrow(loadId);
+    this.funding.contest(load, note);
+    return load;
+  }
+
+  /** The operator decides a contested rejection. See FundingService.resolve. */
+  resolveDispute(loadId: string, input: { outcome?: unknown; carrierPayCkb?: unknown; note?: unknown }): LoadRecord {
+    const load = this.getLoadOrThrow(loadId);
+    this.funding.resolve(load, input);
     return load;
   }
 
@@ -1391,6 +1411,7 @@ export class NetoCoordinator {
 
   /** One sweep: every in-escrow load past its holdExpiresAt is cancelled and refunded. Public so tests can run it on demand. */
   async checkExpiredHolds(): Promise<void> {
+    this.funding.sweepReviews((id) => this.loads.get(id));
     const now = this.now();
     const due = Array.from(this.loads.values()).filter(
       (l) => isInFlightStatus(l.status) && l.holdExpiresAt !== null && Date.parse(l.holdExpiresAt) <= now

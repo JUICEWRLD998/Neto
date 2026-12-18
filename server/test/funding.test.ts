@@ -50,7 +50,9 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-async function makeApp(opts: { deposit?: boolean; db?: NetoDatabase; withDetention?: boolean } = {}) {
+async function makeApp(
+  opts: { deposit?: boolean; db?: NetoDatabase; withDetention?: boolean; reviewMs?: number; clock?: { t: number } } = {}
+) {
   const gateway = new SandboxReplayGateway();
   await gateway.init();
   const chain = new SandboxCkbChain(
@@ -61,6 +63,9 @@ async function makeApp(opts: { deposit?: boolean; db?: NetoDatabase; withDetenti
     db: opts.db ?? new NetoDatabase(path.join(dir, "test.db")),
     chain,
     fundingTiming: { waitMs: 60, pollMs: 10, retryDelayMs: 5 },
+    // Most tests expect a rejection to refund at once. The review tests ask for a window.
+    disputeWindowMs: opts.reviewMs ?? 0,
+    ...(opts.clock ? { now: () => opts.clock!.t, expiryCheckMs: 0 } : {}),
     ...(opts.withDetention
       ? { freeTimeSec: 0.05, detentionTickIntervalSec: 0.03, maxDetentionTicks: 3, countdownStepMs: 20 }
       : {}),
@@ -717,5 +722,171 @@ describe("Carrier confirms the payout address", () => {
     const late = await ctx.call("POST", `/api/loads/${created.load.id}/carrier-address`, created.tokens.carrier, { address: CARRIER_ADDRESS });
     assert.equal(late.statusCode, 409);
     assert.equal(late.json().code, "CARRIER_ADDRESS_LOCKED");
+  });
+});
+
+describe("Rejection review, contest and operator decision", () => {
+  const REVIEW_MS = 60 * 60_000;
+  const ADMIN = "operator-key-for-tests";
+
+  async function rejectedLoad(carrierNetCkb = 100, n = 70) {
+    const clock = { t: Date.parse("2026-12-18T10:00:00.000Z") };
+    const ctx = await makeApp({ reviewMs: REVIEW_MS, clock });
+    const created = await ctx.createLoad({ carrierNetCkb });
+    const dock = ConsigneeVault.generateDockKey();
+    assert.equal((await ctx.fund(created.load.id, created.tokens.owner, hash(n))).statusCode, 200);
+    await ctx.call("POST", `/api/loads/${created.load.id}/dock-hash`, created.tokens.dock, { paymentHash: dock.paymentHash });
+    assert.equal((await ctx.call("POST", `/api/loads/${created.load.id}/dispatch`, created.tokens.owner, {})).statusCode, 200);
+    const rej = await ctx.call("POST", `/api/loads/${created.load.id}/reject-load`, created.tokens.dock, { reason: "Pallets crushed" });
+    assert.equal(rej.statusCode, 200, rej.body);
+    await ctx.coord.whenFundingIdle();
+    const resolve = (payload: object, key: string | null = ADMIN) =>
+      ctx.app.inject({
+        method: "POST",
+        url: `/api/loads/${created.load.id}/resolve-dispute`,
+        headers: key ? { "x-neto-admin": key } : {},
+        payload,
+      });
+    return { ...ctx, ...created, clock, resolve };
+  }
+
+  afterEach(() => {
+    delete process.env.NETO_ADMIN_TOKEN;
+  });
+
+  it("holds the refund during the review window and records why the dock rejected", async () => {
+    const { chain, stateLoad, load } = await rejectedLoad();
+    const l = await stateLoad(load.id);
+    assert.equal(l.status, "CANCELLED");
+    assert.equal(l.funding?.status, "in_review");
+    assert.equal(chain.sent.length, 0);
+    assert.equal(l.funding?.dispute?.reason, "Pallets crushed");
+    assert.equal(l.funding?.dispute?.reviewUntil, "2026-12-18T11:00:00.000Z");
+    assert.equal(l.funding?.dispute?.contestedAt, null);
+  });
+
+  it("refunds after the window when the carrier does not contest, and not before", async () => {
+    const { coord, chain, clock, stateLoad, load } = await rejectedLoad();
+    clock.t += REVIEW_MS - 1000;
+    await coord.checkExpiredHolds();
+    await coord.whenFundingIdle();
+    assert.equal((await stateLoad(load.id)).funding?.status, "in_review");
+    assert.equal(chain.sent.length, 0);
+
+    clock.t += 2000;
+    await coord.checkExpiredHolds();
+    await coord.whenFundingIdle();
+    const after = await stateLoad(load.id);
+    assert.equal(after.funding?.status, "refunded");
+    assert.equal(after.funding?.dispute?.resolution, "no_contest");
+    assert.equal(chain.sent.length, 1);
+    assert.equal(chain.sent[0].to, FUNDER);
+  });
+
+  it("lets only the carrier contest, with a reason, while the window is open", async () => {
+    const { call, tokens, load, stateLoad, coord, clock } = await rejectedLoad();
+    assert.equal((await call("POST", `/api/loads/${load.id}/contest`, tokens.owner, { note: "unfair" })).statusCode, 403);
+    assert.equal((await call("POST", `/api/loads/${load.id}/contest`, tokens.dock, { note: "unfair" })).statusCode, 403);
+    const empty = await call("POST", `/api/loads/${load.id}/contest`, tokens.carrier, { note: " " });
+    assert.equal(empty.statusCode, 400);
+    assert.equal(empty.json().code, "NOTE_REQUIRED");
+
+    const ok = await call("POST", `/api/loads/${load.id}/contest`, tokens.carrier, { note: "Cargo was fine at the door, photos taken" });
+    assert.equal(ok.statusCode, 200, ok.body);
+    const l = await stateLoad(load.id);
+    assert.equal(l.funding?.status, "disputed");
+    assert.equal(l.funding?.dispute?.contestNote, "Cargo was fine at the door, photos taken");
+    assert.ok(l.events.some((e) => e.title === "Carrier contested the rejection"));
+
+    // A contested rejection is not refunded when the window ends.
+    clock.t += REVIEW_MS + 1000;
+    await coord.checkExpiredHolds();
+    await coord.whenFundingIdle();
+    assert.equal((await stateLoad(load.id)).funding?.status, "disputed");
+    const again = await call("POST", `/api/loads/${load.id}/contest`, tokens.carrier, { note: "again" });
+    assert.equal(again.statusCode, 409);
+    assert.equal(again.json().code, "NOT_CONTESTABLE");
+  });
+
+  it("needs a real operator key to decide, even with demo tools on", async () => {
+    const { call, tokens, load, resolve } = await rejectedLoad();
+    await call("POST", `/api/loads/${load.id}/contest`, tokens.carrier, { note: "Cargo was fine" });
+    process.env.NETO_DEMO_TOOLS = "1";
+    const noKeySet = await resolve({ outcome: "refund" });
+    assert.equal(noKeySet.statusCode, 403);
+    assert.equal(noKeySet.json().code, "ADMIN_DISABLED");
+    process.env.NETO_ADMIN_TOKEN = ADMIN;
+    assert.equal((await resolve({ outcome: "refund" }, null)).statusCode, 401);
+    assert.equal((await resolve({ outcome: "refund" }, "wrong")).statusCode, 401);
+  });
+
+  it("refunds the shipper when the operator decides for the shipper", async () => {
+    process.env.NETO_ADMIN_TOKEN = ADMIN;
+    const { call, tokens, load, resolve, chain, coord, stateLoad } = await rejectedLoad();
+    await call("POST", `/api/loads/${load.id}/contest`, tokens.carrier, { note: "Cargo was fine" });
+    const res = await resolve({ outcome: "refund", note: "Photos show crushed pallets" });
+    assert.equal(res.statusCode, 200, res.body);
+    await coord.whenFundingIdle();
+    const l = await stateLoad(load.id);
+    assert.equal(l.funding?.status, "refunded");
+    assert.equal(l.funding?.dispute?.resolution, "refund");
+    assert.equal(l.funding?.dispute?.resolutionNote, "Photos show crushed pallets");
+    assert.equal(chain.sent.length, 1);
+    assert.equal(chain.sent[0].to, FUNDER);
+  });
+
+  it("pays the carrier its agreed pay when the operator decides for the carrier", async () => {
+    process.env.NETO_ADMIN_TOKEN = ADMIN;
+    const { call, tokens, load, resolve, chain, coord, stateLoad } = await rejectedLoad();
+    await call("POST", `/api/loads/${load.id}/contest`, tokens.carrier, { note: "Cargo was fine" });
+    const res = await resolve({ outcome: "pay_carrier" });
+    assert.equal(res.statusCode, 200, res.body);
+    await coord.whenFundingIdle();
+    const l = await stateLoad(load.id);
+    assert.equal(l.funding?.status, "paid_out");
+    assert.equal(l.funding?.dispute?.resolution, "pay_carrier");
+    assert.equal(chain.sent.length, 1);
+    assert.deepEqual(
+      { from: chain.sent[0].from, to: chain.sent[0].to, amountCkb: chain.sent[0].amountCkb },
+      { from: "shipper", to: CARRIER_ADDRESS, amountCkb: "100" }
+    );
+    assert.equal(l.funding?.payoutTx, chain.sent[0].txHash);
+  });
+
+  it("splits: the carrier gets its share and the shipper gets the rest back minus both fee reserves", async () => {
+    process.env.NETO_ADMIN_TOKEN = ADMIN;
+    const { call, tokens, load, resolve, chain, coord, stateLoad } = await rejectedLoad(300, 71);
+    await call("POST", `/api/loads/${load.id}/contest`, tokens.carrier, { note: "Cargo was fine" });
+    assert.equal((await resolve({ outcome: "split", carrierPayCkb: 300 })).json().code, "INVALID_SPLIT");
+    assert.equal((await resolve({ outcome: "split", carrierPayCkb: 99 })).json().code, "INVALID_SPLIT");
+    assert.equal((await resolve({ outcome: "split" })).json().code, "INVALID_SPLIT");
+    assert.equal((await resolve({ outcome: "nonsense" })).json().code, "INVALID_OUTCOME");
+    assert.equal(chain.sent.length, 0);
+
+    const res = await resolve({ outcome: "split", carrierPayCkb: 150 });
+    assert.equal(res.statusCode, 200, res.body);
+    await coord.whenFundingIdle();
+    const l = await stateLoad(load.id);
+    assert.equal(l.funding?.status, "refunded");
+    assert.equal(l.funding?.dispute?.carrierPaidCkb, "150");
+    assert.equal(chain.sent.length, 2);
+    assert.deepEqual({ to: chain.sent[0].to, amountCkb: chain.sent[0].amountCkb }, { to: CARRIER_ADDRESS, amountCkb: "150" });
+    const deposit = BigInt(load.fundingRequiredShannons!);
+    assert.equal(ccc.fixedPointFrom(chain.sent[1].amountCkb), deposit - 150_00000000n - 200_000n);
+    assert.equal(chain.sent[1].to, FUNDER);
+  });
+
+  it("refuses a decision on a load that has no rejection waiting, and keeps contested deposits counted as owed", async () => {
+    process.env.NETO_ADMIN_TOKEN = ADMIN;
+    const { call, tokens, load, resolve, stateLoad, coord } = await rejectedLoad();
+    await call("POST", `/api/loads/${load.id}/contest`, tokens.carrier, { note: "Cargo was fine" });
+    const custody = (await call("GET", "/api/custody")).json() as { openLoads: number; pending: Array<{ loadId: string; status: string }> };
+    assert.ok(custody.pending.some((p) => p.loadId === load.id && p.status === "disputed"));
+    assert.equal((await resolve({ outcome: "refund" })).statusCode, 200);
+    await coord.whenFundingIdle();
+    assert.equal((await stateLoad(load.id)).funding?.status, "refunded");
+    const late = await resolve({ outcome: "pay_carrier" });
+    assert.equal(late.statusCode, 409);
+    assert.equal(late.json().code, "NOT_IN_DISPUTE");
   });
 });

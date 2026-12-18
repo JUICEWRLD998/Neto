@@ -20,7 +20,34 @@ export type LoadStatus =
  */
 export type FundingMode = "wallet" | "pool";
 
-export type FundingStatus = "verified" | "paid_out" | "refunded" | "payout_failed" | "refund_failed";
+export type FundingStatus =
+  | "verified"
+  | "paid_out"
+  | "refunded"
+  | "payout_failed"
+  | "refund_failed"
+  /** The dock rejected the load. The refund waits for the carrier to contest. */
+  | "in_review"
+  /** The carrier contested the rejection. An operator decides. */
+  | "disputed";
+
+export type DisputeOutcome = "refund" | "pay_carrier" | "split";
+
+/** A rejection of a wallet-funded load and what happened to it. */
+export interface LoadDispute {
+  reason: string;
+  rejectedAt: string;
+  /** The refund is sent after this time unless the carrier contested. */
+  reviewUntil: string;
+  contestedAt: string | null;
+  contestNote: string | null;
+  resolvedAt: string | null;
+  /** "no_contest" when the window ended with no contest. */
+  resolution: DisputeOutcome | "no_contest" | null;
+  resolutionNote: string | null;
+  /** CKB sent to the carrier by the resolution. Null when none. */
+  carrierPaidCkb: string | null;
+}
 
 /** Public view of a load's deposit. `verified` after settle or cancel means the payout or refund is still being sent. */
 export interface LoadFunding {
@@ -35,6 +62,8 @@ export interface LoadFunding {
   explorerTxUrl: string;
   payoutExplorerUrl: string | null;
   refundExplorerUrl: string | null;
+  /** Set when the dock rejected a wallet-funded load. */
+  dispute: LoadDispute | null;
 }
 
 /** Where a shipper sends the deposit for a wallet-funded load. */

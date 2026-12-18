@@ -10,9 +10,12 @@ import {
 } from "./ckb/transfer.js";
 import type { FundingRow, NetoDatabase } from "./db.js";
 import { CoordinatorError } from "./errors.js";
-import type { LoadFunding, LoadRecord, TimelineEvent } from "./types.js";
+import type { DisputeOutcome, LoadDispute, LoadFunding, LoadRecord, TimelineEvent } from "./types.js";
 
 const SHANNONS_PER_CKB = 100_000_000n;
+/** The smallest transfer a plain CKB wallet cell accepts. */
+const MIN_CELL_SHANNONS = 63n * SHANNONS_PER_CKB;
+const MIN_CARRIER_PAY_CKB = 100;
 const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 
 export interface FundingTiming {
@@ -21,9 +24,11 @@ export interface FundingTiming {
   pollMs: number;
   /** Pause between the 3 tries of a payout or refund. */
   retryDelayMs: number;
+  /** How long the refund of a rejected load waits for the carrier to contest. 0 refunds at once. */
+  reviewWindowMs: number;
 }
 
-export const DEFAULT_FUNDING_TIMING: FundingTiming = { waitMs: 20_000, pollMs: 2_000, retryDelayMs: 2_000 };
+export const DEFAULT_FUNDING_TIMING: FundingTiming = { waitMs: 20_000, pollMs: 2_000, retryDelayMs: 2_000, reviewWindowMs: 0 };
 
 /** What the funding code needs from the coordinator, so it does not reach into its internals. */
 export interface FundingHost {
@@ -36,6 +41,8 @@ export interface FundingHost {
     meta?: TimelineEvent["meta"]
   ): void;
   broadcast(): void;
+  /** The clock, so tests can move time. Default Date.now. */
+  now?(): number;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -104,7 +111,28 @@ export class FundingService {
       explorerTxUrl: explorerTxUrl(row.txHash),
       payoutExplorerUrl: row.payoutTx ? explorerTxUrl(row.payoutTx) : null,
       refundExplorerUrl: row.refundTx ? explorerTxUrl(row.refundTx) : null,
+      dispute: this.disputeView(row.loadId),
     };
+  }
+
+  private disputeView(loadId: string): LoadDispute | null {
+    const d = this.db.getDispute(loadId);
+    if (!d) return null;
+    return {
+      reason: d.reason,
+      rejectedAt: d.rejectedAt,
+      reviewUntil: d.reviewUntil,
+      contestedAt: d.contestedAt,
+      contestNote: d.contestNote,
+      resolvedAt: d.resolvedAt,
+      resolution: d.resolution as LoadDispute["resolution"],
+      resolutionNote: d.resolutionNote,
+      carrierPaidCkb: d.carrierPaidShannons ? ckbText(BigInt(d.carrierPaidShannons)) : null,
+    };
+  }
+
+  private nowMs(): number {
+    return this.host.now?.() ?? Date.now();
   }
 
   /** The lock gate: a wallet load may only lock with a verified deposit. */
@@ -305,6 +333,183 @@ export class FundingService {
     this.spawn(load.id, () => this.runRefund(load));
   }
 
+  // ------------------------------------------------------- rejection review
+
+  /**
+   * Called when the dock rejects a wallet-funded load. With a review window, the refund waits so the carrier can
+   * contest. Without one (window 0), or for a load that was not wallet-funded, it refunds at once.
+   */
+  startRejectionReview(load: LoadRecord, reason: string): void {
+    const row = this.db.getFunding(load.id);
+    if (load.fundingMode !== "wallet" || row?.status !== "verified") return;
+    if (this.timing.reviewWindowMs <= 0) {
+      this.startRefund(load);
+      return;
+    }
+    const now = this.nowMs();
+    const reviewUntil = new Date(now + this.timing.reviewWindowMs).toISOString();
+    this.db.insertDispute({ loadId: load.id, reason, rejectedAt: new Date(now).toISOString(), reviewUntil });
+    this.db.updateFunding(load.id, { status: "in_review" });
+    this.refresh(load);
+    const minutes = Math.max(1, Math.round(this.timing.reviewWindowMs / 60_000));
+    this.host.event(
+      load,
+      "system",
+      "info",
+      `Rejection under review: the refund waits ${minutes} min`,
+      `The carrier can contest the rejection until ${reviewUntil}. With no contest the deposit is refunded to the address that paid.`
+    );
+    this.host.broadcast();
+  }
+
+  /** The carrier contests a rejection while the review window is open. An operator then decides. */
+  contest(load: LoadRecord, noteInput: unknown): void {
+    const row = this.db.getFunding(load.id);
+    if (load.status !== "CANCELLED" || row?.status !== "in_review") {
+      throw new CoordinatorError(409, "NOT_CONTESTABLE", "Only a rejection that is still under review can be contested");
+    }
+    const note = typeof noteInput === "string" ? noteInput.trim() : "";
+    if (note.length < 3 || note.length > 500) {
+      throw new CoordinatorError(400, "NOTE_REQUIRED", "Say in 3 to 500 characters why the rejection is wrong");
+    }
+    this.db.updateDispute(load.id, { contestedAt: new Date(this.nowMs()).toISOString(), contestNote: note });
+    this.db.updateFunding(load.id, { status: "disputed" });
+    this.refresh(load);
+    this.host.event(
+      load,
+      "carrier",
+      "info",
+      "Carrier contested the rejection",
+      `The refund is held until an operator decides. Carrier says: ${note}`
+    );
+    this.host.broadcast();
+  }
+
+  /** Sends the refund of every rejection whose review window ended with no contest. */
+  sweepReviews(getLoad: (id: string) => LoadRecord | undefined): void {
+    const now = this.nowMs();
+    for (const row of this.db.listFundings()) {
+      if (row.status !== "in_review") continue;
+      const dispute = this.db.getDispute(row.loadId);
+      const load = getLoad(row.loadId);
+      if (!dispute || !load || Date.parse(dispute.reviewUntil) > now) continue;
+      this.db.updateDispute(load.id, { resolvedAt: new Date(now).toISOString(), resolution: "no_contest" });
+      this.db.updateFunding(load.id, { status: "verified" });
+      this.refresh(load);
+      this.host.event(
+        load,
+        "system",
+        "info",
+        "Review window ended with no contest: refunding the deposit",
+        "The carrier did not contest the rejection in time."
+      );
+      this.host.broadcast();
+      this.startRefund(load);
+    }
+  }
+
+  /**
+   * The operator decides a contested (or still open) rejection.
+   * refund: the shipper gets the deposit back. pay_carrier: the carrier gets its agreed pay and the rest stays as the
+   * broker's disclosed fee, as on a normal settle. split: the carrier gets carrierPayCkb and the shipper gets the rest back.
+   */
+  resolve(
+    load: LoadRecord,
+    input: { outcome?: unknown; carrierPayCkb?: unknown; note?: unknown }
+  ): void {
+    const row = this.db.getFunding(load.id);
+    const dispute = this.db.getDispute(load.id);
+    if (load.status !== "CANCELLED" || !row || !dispute || (row.status !== "disputed" && row.status !== "in_review")) {
+      throw new CoordinatorError(409, "NOT_IN_DISPUTE", "This load has no rejection waiting for a decision");
+    }
+    if (this.busy.has(load.id)) throw new CoordinatorError(409, "NOT_IN_DISPUTE", "A transfer is already running");
+    const outcome = input.outcome as DisputeOutcome;
+    if (outcome !== "refund" && outcome !== "pay_carrier" && outcome !== "split") {
+      throw new CoordinatorError(400, "INVALID_OUTCOME", "outcome must be refund, pay_carrier or split");
+    }
+    const note = typeof input.note === "string" ? input.note.trim().slice(0, 500) : "";
+    const detention = toRaw("CKB", load.detentionTotalCkb);
+    const deposit = ckbStringToShannons(row.amountCkb);
+    let carrierShannons = 0n;
+    if (outcome === "pay_carrier") {
+      carrierShannons = toRaw("CKB", load.carrierNetCkb);
+    } else if (outcome === "split") {
+      const pay = Number(input.carrierPayCkb);
+      if (!Number.isFinite(pay) || pay < MIN_CARRIER_PAY_CKB || pay >= load.carrierNetCkb) {
+        throw new CoordinatorError(
+          400,
+          "INVALID_SPLIT",
+          `carrierPayCkb must be at least ${MIN_CARRIER_PAY_CKB} and less than the agreed ${load.carrierNetCkb} CKB`
+        );
+      }
+      carrierShannons = toRaw("CKB", pay);
+      const back = deposit - detention - carrierShannons - 2n * FEE_RESERVE_SHANNONS;
+      if (back < MIN_CELL_SHANNONS) {
+        throw new CoordinatorError(400, "INVALID_SPLIT", "That split leaves the shipper less than the smallest CKB transfer (63 CKB)");
+      }
+    }
+    if (carrierShannons > 0n && !load.carrierAddress) {
+      throw new CoordinatorError(409, "CARRIER_ADDRESS_UNCONFIRMED", "The carrier has no payout address on this load");
+    }
+    this.db.updateDispute(load.id, {
+      resolvedAt: new Date(this.nowMs()).toISOString(),
+      resolution: outcome,
+      resolutionNote: note || null,
+    });
+    this.host.event(
+      load,
+      "system",
+      "info",
+      `Operator decided the rejection: ${outcome === "refund" ? "refund the shipper" : outcome === "pay_carrier" ? "pay the carrier" : "split"}`,
+      note || "No note."
+    );
+
+    if (outcome === "refund") {
+      this.db.updateFunding(load.id, { status: "verified" });
+      this.refresh(load);
+      this.host.broadcast();
+      this.startRefund(load);
+      return;
+    }
+    this.spawn(load.id, () => this.runCarrierResolution(load, outcome, carrierShannons));
+    this.host.broadcast();
+  }
+
+  private async runCarrierResolution(load: LoadRecord, outcome: "pay_carrier" | "split", carrierShannons: bigint): Promise<void> {
+    const sent = await this.sendWithRetries("shipper", load.carrierAddress ?? "", carrierShannons);
+    if ("error" in sent) {
+      // Nothing moved. The load stays disputed so the operator can decide again.
+      this.db.updateFunding(load.id, { status: "disputed", error: sent.error });
+      this.refresh(load);
+      this.host.event(load, "system", "info", `Payment to the carrier failed: ${sent.error}. Decide again to retry`, "The deposit is still held by Neto's nodes.");
+      this.host.broadcast();
+      return;
+    }
+    this.db.updateDispute(load.id, { carrierPaidShannons: carrierShannons.toString() });
+    this.unconfirmed.add(load.id);
+    this.host.event(
+      load,
+      "system",
+      "info",
+      `Carrier paid ${ckbText(carrierShannons)} CKB on chain after the dispute`,
+      `${explorerTxUrl(sent.txHash)} to ${load.carrierAddress}.${this.sandboxNote()}`,
+      { txHash: sent.txHash, explorerUrl: explorerTxUrl(sent.txHash) }
+    );
+    if (outcome === "pay_carrier") {
+      this.db.updateFunding(load.id, { status: "paid_out", payoutTx: sent.txHash });
+      this.refresh(load);
+      this.host.broadcast();
+      await this.reportCommit(load, sent.txHash, "Payout");
+      return;
+    }
+    // Split: the rest goes back to the paying address. runRefund subtracts what the carrier was paid.
+    this.db.updateFunding(load.id, { status: "verified", payoutTx: sent.txHash });
+    this.refresh(load);
+    this.host.broadcast();
+    await this.reportCommit(load, sent.txHash, "Payout");
+    await this.runRefund(load);
+  }
+
   retryRefund(load: LoadRecord): void {
     const row = this.db.getFunding(load.id);
     if (load.status !== "CANCELLED" || row?.status !== "refund_failed") {
@@ -323,7 +528,10 @@ export class FundingService {
     if (!row) return;
     // Detention already streamed to the carrier stays paid. The flat reserve covers the network fee.
     const detention = toRaw("CKB", load.detentionTotalCkb);
-    const amount = ckbStringToShannons(row.amountCkb) - detention - FEE_RESERVE_SHANNONS;
+    // A dispute may already have paid the carrier part of the deposit. That transfer took its own fee reserve.
+    const paidToCarrier = BigInt(this.db.getDispute(load.id)?.carrierPaidShannons ?? "0");
+    const amount =
+      ckbStringToShannons(row.amountCkb) - detention - paidToCarrier - FEE_RESERVE_SHANNONS * (paidToCarrier > 0n ? 2n : 1n);
     const sent =
       amount > 0n
         ? await this.sendWithRetries("shipper", row.funderAddress, amount)

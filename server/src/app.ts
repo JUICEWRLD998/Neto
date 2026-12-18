@@ -69,6 +69,17 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
     }
   };
 
+  // Moves money, so it never opens up for demo tools: it needs a real NETO_ADMIN_TOKEN and the matching header.
+  const requireOperator = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!adminToken()) {
+      return reply.code(403).send({
+        error: "Deciding a dispute needs NETO_ADMIN_TOKEN to be set on this server",
+        code: "ADMIN_DISABLED",
+      });
+    }
+    return requireAdmin(request, reply);
+  };
+
   const requireDemoTools = async (_request: FastifyRequest, reply: FastifyReply) => {
     if (!demoToolsEnabled()) {
       return reply.code(403).send({
@@ -568,6 +579,34 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
     async (request, reply) => {
       try {
         const load = await coordinator.rejectDamagedLoad(request.params.id, request.body ?? {});
+        return { load, state: coordinator.getSnapshot() };
+      } catch (err) {
+        return sendError(reply, err);
+      }
+    }
+  );
+
+  // The carrier contests a rejection while the review window is open.
+  app.post<IdParams & { Body: { note?: string } }>(
+    "/api/loads/:id/contest",
+    { preHandler: requireRole("carrier") },
+    async (request, reply) => {
+      try {
+        const load = coordinator.contestRejection(request.params.id, request.body?.note);
+        return { load, state: coordinator.getSnapshot() };
+      } catch (err) {
+        return sendError(reply, err);
+      }
+    }
+  );
+
+  // The operator decides a contested rejection: refund, pay the carrier, or split.
+  app.post<IdParams & { Body: { outcome?: string; carrierPayCkb?: number; note?: string } }>(
+    "/api/loads/:id/resolve-dispute",
+    { preHandler: requireOperator },
+    async (request, reply) => {
+      try {
+        const load = coordinator.resolveDispute(request.params.id, request.body ?? {});
         return { load, state: coordinator.getSnapshot() };
       } catch (err) {
         return sendError(reply, err);
