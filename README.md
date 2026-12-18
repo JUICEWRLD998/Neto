@@ -4,7 +4,7 @@
 before the truck moves. The carrier is paid the moment the dock accepts the freight, the broker's fee is paid in the
 same step, and nobody, the broker included, holds the money in between.
 
-**Live demo:** LIVE_URL (CKB Pudge testnet) · **Try it in two minutes:** LIVE_URL/try · **Demo video:** VIDEO_URL ·
+**Live demo:** https://neto-murex.vercel.app (CKB Pudge testnet) · **Try it in two minutes:** https://neto-murex.vercel.app/try · **Demo video:** VIDEO_URL ·
 **Market and plan:** [docs/MARKET.md](./docs/MARKET.md)
 
 ![The Try it live page: the dispatcher locks the load, the broker's attempt to take the money is refused, and the dock's phone checks the carrier while detention is paid](./docs/screenshots/try-at-dock.png)
@@ -40,7 +40,7 @@ If the dock rejects the freight, the lock is cancelled and the shipper's money g
 
 ## Try it in two minutes
 
-Open **LIVE_URL/try**. You play all three parties on one screen: the dispatcher on the left, the receiving dock's
+Open **https://neto-murex.vercel.app/try**. You play all three parties on one screen: the dispatcher on the left, the receiving dock's
 phone and the driver's phone on the right. Each step on the page is a real call to three Fiber nodes on CKB Pudge
 testnet:
 

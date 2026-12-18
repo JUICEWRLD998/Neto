@@ -12,7 +12,7 @@ Pointer note: line numbers are given for files that were not being edited at the
 |---|---|
 | Network | CKB Pudge testnet, Fiber `fnn v0.10.1` |
 | Contract addresses | None. There is no custom contract. The receipt is a data cell with a standard lock. |
-| Live URL | LIVE_URL (the Try it live page is LIVE_URL/try). Web app on Vercel; API and nodes on the author's PC through a tunnel, so it answers only while that PC is on. |
+| Live URL | https://neto-murex.vercel.app (the Try it live page is https://neto-murex.vercel.app/try). Web app on Vercel; API and nodes on the author's PC through a tunnel, so it answers only while that PC is on. |
 | Video | VIDEO_URL |
 | Licence | MIT, [LICENSE](./LICENSE) |
 | Author | Mustapha Fadhlullah, solo entry |
