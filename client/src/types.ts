@@ -325,3 +325,26 @@ export interface WebhookRecord {
   /** Only present in the response that creates the webhook. */
   secret?: string;
 }
+
+/** What Neto owes depositors against what its own nodes hold right now. A snapshot of Neto's own nodes, not an audit. */
+export interface CustodyPending {
+  loadId: string;
+  amountCkb: string;
+  status: string;
+}
+
+export interface CustodyReport {
+  asOf: string;
+  mode: "live" | "sandbox";
+  depositAddress: string | null;
+  obligationsCkb: string;
+  holdingsCkb: string;
+  coverageRatio: number | null;
+  covered: boolean;
+  openLoads: number;
+  perLoadMaxCkb: string;
+  totalCapCkb: string;
+  breakdown: { shipperWalletCkb: string; shipperChannelLocalCkb: string };
+  pending: CustodyPending[];
+  note?: string;
+}

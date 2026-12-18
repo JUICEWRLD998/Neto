@@ -4,6 +4,7 @@ import { ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { CustodyCard } from "@/components/CustodyCard";
 import { netoApi } from "@/lib/api";
 import type { SystemSnapshot } from "@/types";
 
@@ -166,6 +167,8 @@ export function TrustProof({ snapshot, onSnapshot }: TrustProofProps) {
           )}
         </CardContent>
       </Card>
+
+      <CustodyCard />
 
       <Card>
         <CardHeader>

@@ -428,3 +428,10 @@ export function useNetoStream() {
 
   return { snapshot, setSnapshot, connected, error, refresh };
 }
+
+/** Custody check: what Neto owes depositors against what its own nodes hold. Public, read only. */
+export async function getCustody(refresh = false): Promise<import("@/types").CustodyReport> {
+  const res = await fetch(`${API_BASE}/api/custody${refresh ? "?refresh=1" : ""}`);
+  if (!res.ok) throw new Error(`The custody check did not answer (${res.status}).`);
+  return (await res.json()) as import("@/types").CustodyReport;
+}
