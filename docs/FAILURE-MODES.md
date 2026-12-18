@@ -54,7 +54,7 @@ For each failure: what triggers it, what the code does, what the evidence shows,
 
 **Behaviour.** The invoice and the route are created with a 24 hour final expiry (`FINAL_EXPIRY_DELTA_MS` in `server/src/fiber/gateway.ts`). A watcher in the server checks every 30 seconds. For a load still `LOCKED`, `AT_DOCK` or `DETENTION` past its limit it stops the detention stream, runs `cancel_invoice`, sets the load to `CANCELLED`, writes a "Hold expired" event, refunds a wallet deposit on chain to the paying address (minus detention already streamed and a 0.001 CKB reserve) and sends the `load.cancelled` webhook. If the cancel fails at the node, the load stays in escrow, the timeline says so once and the next sweep tries again. Fiber's own 24 hour expiry stays as a backstop.
 
-**Evidence.** Live run with a 1 minute limit: the load was locked at 19:16:53 and cancelled at 19:18:18 UTC with the "Hold expired" event, and the Fiber payment was unlocked. Unit tests in `server/test/hold-expiry.test.ts` cover refunds, settled loads left alone and a single run per load. Not run on testnet: the full 23 hour wait, and an expiry of a wallet-funded load (the refund path is the one a reject uses).
+**Evidence.** Live run with a 1 minute limit: the load was locked at 19:16:53 and cancelled at 19:18:18 UTC with the "Hold expired" event, and the Fiber payment was unlocked. Unit tests in `server/test/hold-expiry.test.ts` cover refunds, settled loads left alone and a single run per load. Margin read from a live node on 2026-12-18: a locked hold carries `final_htlc_minimum_expiry_delta` 0x5265c00, which is 86,400,000 ms or 24 hours, and Neto's limit is 23 hours, so the watcher fires one hour before Fiber's own expiry. Not run on testnet: the full 23 hour wait, and an expiry of a wallet-funded load (the refund path is the one a reject uses).
 
 ## Receipt cell mint fails
 
@@ -86,7 +86,7 @@ Receipt mints run one at a time, and each waits up to 90 seconds for the previou
 
 **After the lock, at release.** With the broker stopped, the dock's release is answered with "The carrier node accepted the key, but the payment has not finished crossing the network." The load stays in DETENTION; Neto does not mark it settled. When the broker came back, the carrier node already showed the invoice as paid, and releasing again finished the settlement (SETTLED, receipt cell on chain). Before the fix of 2026-12-18 that second release failed with "Invoice is already paid" and the load stayed stuck; the settle step now checks the invoice first and only waits for the payment.
 
-**Not tested.** A route node that stays offline until the 23 hour hold limit, and a force close of a channel.
+**Long outage, run once.** On 2026-12-18 the broker node was stopped for 12 minutes while a load was in `DETENTION`. The load stayed in `DETENTION` and the detention meter paused. When the broker came back, the dock's release settled the load in 231 ms and wrote the 134 byte receipt. **Not tested.** A route node that stays offline until the 23 hour hold limit, and a force close of a channel.
 
 ## Lock fails after the invoice was created
 
