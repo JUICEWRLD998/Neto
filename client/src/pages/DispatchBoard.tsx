@@ -141,10 +141,8 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
   const handleCreateLoad = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    if (walletMode && !looksLikeTestnetAddress(addressValue)) {
-      setFormError(
-        "Enter the carrier's CKB testnet address. It starts with ckt1 and is where Neto pays the carrier on chain."
-      );
+    if (addressValue !== "" && !looksLikeTestnetAddress(addressValue)) {
+      setFormError("That is not a CKB testnet address. It starts with ckt1. You can also leave it empty.");
       return;
     }
     if (walletMode && netNum < MIN_WALLET_CARRIER_PAY) {
@@ -599,13 +597,12 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
 
                 <label className="block space-y-1">
                   <span className="text-[12px] text-[var(--text-secondary)]">
-                    {walletMode ? "Carrier payout address" : "Carrier wallet address (receipt is locked to it)"}
+                    {walletMode ? "Carrier payout address (optional)" : "Carrier wallet address (receipt is locked to it)"}
                   </span>
                   <input
-                    required={walletMode}
                     value={carrierAddress}
                     onChange={(e) => setCarrierAddress(e.target.value)}
-                    placeholder={walletMode ? "ckt1…" : "ckt1… (optional)"}
+                    placeholder="ckt1… (optional)"
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
@@ -627,7 +624,7 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                     {addressInvalid
                       ? "That is not a CKB testnet address. It should start with ckt1."
                       : walletMode
-                      ? "Neto pays the carrier here, on chain, when the load settles. CKB testnet address, starts with ckt1."
+                      ? "Leave this empty and the carrier enters its own address from the link you send it. If you fill it in, the carrier still has to confirm it before you can lock. You cannot change it afterwards."
                       : "The on-chain receipt is locked to this address."}
                   </span>
                 </label>

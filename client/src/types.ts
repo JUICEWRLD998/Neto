@@ -116,6 +116,8 @@ export interface LoadRecord {
     fmcsa?: FmcsaRecord | null;
   } | null;
   carrierAddress?: string | null;
+  /** Set when the carrier confirmed the payout address from its own link. A wallet-funded load cannot lock before. */
+  carrierAddressConfirmedAt?: string | null;
   settledVia?: "hosted-node" | "own-node" | null;
   /** "wallet": the shipper sends CKB to Neto's deposit address. "pool": Neto's test pool pays (nUSD, old loads). */
   fundingMode: FundingMode;
@@ -263,12 +265,13 @@ export interface SystemSnapshot {
   updatedAt: string;
 }
 
-export type TokenRole = "owner" | "dock";
+export type TokenRole = "owner" | "dock" | "carrier";
 
 /** Returned once by POST /api/loads. The server keeps only hashes of these. */
 export interface LoadTokens {
   owner: string;
   dock: string;
+  carrier: string;
 }
 
 /** Carrier authority record from FMCSA (QCMobile API). Without a web key: UNVERIFIED, source NOT_CONFIGURED. */

@@ -98,7 +98,8 @@ function currentLoadId(pathname: string, search: string, snapshot: SystemSnapsho
 export function Layout(props: LayoutProps) {
   const { pathname, search } = useLocation();
   // Everywhere except the phone pages for the dock and the carrier.
-  const showAssistant = !pathname.startsWith("/dock/") && !pathname.startsWith("/claim/");
+  const showAssistant =
+    !pathname.startsWith("/dock/") && !pathname.startsWith("/claim/") && !pathname.startsWith("/carrier/");
   return (
     <>
       <LayoutShell {...props} />
@@ -117,7 +118,8 @@ function LayoutShell({ children, snapshot, connected, apiError, onRetry }: Layou
   const { theme, toggleTheme } = useTheme();
 
   const isLanding = pathname === "/";
-  const isPassView = pathname.startsWith("/dock/") || pathname.startsWith("/claim/");
+  const isPassView =
+    pathname.startsWith("/dock/") || pathname.startsWith("/claim/") || pathname.startsWith("/carrier/");
   const isLive = snapshot?.engineMode === "LIVE_FIBER_TESTNET";
 
   const statusDotClass = !snapshot

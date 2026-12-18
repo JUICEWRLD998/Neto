@@ -416,7 +416,8 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
         });
       }
       try {
-        return { load: coordinator.confirmCarrierAddress(request.params.id, address) };
+        const load = coordinator.confirmCarrierAddress(request.params.id, address);
+        return { load, state: coordinator.getSnapshot() };
       } catch (err) {
         return sendError(reply, err);
       }

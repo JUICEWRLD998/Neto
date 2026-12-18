@@ -24,13 +24,14 @@ import { MoneyTrail } from "@/components/MoneyTrail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { dockInviteUrl, getToken, ingestOwnerRecovery, netoApi, ownerRecoveryUrl } from "@/lib/api";
+import { carrierInviteUrl, dockInviteUrl, getToken, ingestOwnerRecovery, netoApi, ownerRecoveryUrl } from "@/lib/api";
 import {
   CUSTODY_SENTENCE,
   cn,
   explorerTxUrl,
   formatAmount,
   formatHoldCountdown,
+  shortAddress,
   shortHash,
   wasHoldExpired,
 } from "@/lib/utils";
@@ -186,7 +187,10 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
   const walletFunded = load.fundingMode === "wallet";
   const fundingVerified = load.funding?.status === "verified";
   const fundingOk = !walletFunded || fundingVerified;
-  const canLock = isOwner && dockReady && fundingOk;
+  // A wallet-funded load pays the carrier on chain, so the carrier confirms the address itself before the lock.
+  const carrierConfirmed = !walletFunded || !!load.carrierAddressConfirmedAt;
+  const carrierLink = carrierInviteUrl(load.id);
+  const canLock = isOwner && dockReady && fundingOk && carrierConfirmed;
   const draftHeading = !fundingOk ? "Fund this load" : !dockReady ? "Waiting for the dock" : "Ready to lock escrow";
   const hashH = load.paymentHash ?? load.dockHash;
   const recoveryUrl = isOwner ? ownerRecoveryUrl(load.id) : null;
@@ -429,9 +433,58 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                     )}
                   </section>
 
+                  {walletFunded && (
+                    <section aria-labelledby="carrier-title" className="space-y-3">
+                      <h3 id="carrier-title" className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        3. Where the carrier gets paid
+                      </h3>
+                      <div
+                        className={`flex items-start gap-2 rounded-[8px] border px-3.5 py-3 text-[13px] ${
+                          load.carrierAddressConfirmedAt
+                            ? "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
+                            : "border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        {load.carrierAddressConfirmedAt ? (
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                        ) : (
+                          <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+                        )}
+                        <span>
+                          {load.carrierAddressConfirmedAt
+                            ? `The carrier confirmed its payout address (${shortAddress(load.carrierAddress)}). You cannot change it.`
+                            : "The carrier has not confirmed where it gets paid. This page updates by itself when it does."}
+                        </span>
+                      </div>
+                      {!load.carrierAddressConfirmedAt &&
+                        (carrierLink ? (
+                          <div className="space-y-2 text-[13px] text-[var(--text-secondary)]">
+                            <p>
+                              Send this link to the carrier. The carrier enters its own wallet address there, so the
+                              money cannot be sent to an address the dispatcher chose. The token sits after the # in
+                              the link, which browsers do not send to servers.
+                            </p>
+                            <Button size="sm" variant="secondary" onClick={() => copyValue("carrier-invite", carrierLink)}>
+                              {copiedId === "carrier-invite" ? (
+                                <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                              {copiedId === "carrier-invite" ? "Copied" : "Copy carrier link"}
+                            </Button>
+                          </div>
+                        ) : (
+                          <p className="text-[13px] text-[var(--text-secondary)]">
+                            The carrier link is only kept in the browser that created this load. Open the load there
+                            to share it.
+                          </p>
+                        ))}
+                    </section>
+                  )}
+
                   <section aria-labelledby="lock-title" className="space-y-3">
                     <h3 id="lock-title" className="text-[13px] font-semibold text-[var(--text-primary)]">
-                      {walletFunded ? "3. Lock escrow" : "2. Lock escrow"}
+                      {walletFunded ? "4. Lock escrow" : "2. Lock escrow"}
                     </h3>
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                       <p className="max-w-[48ch] text-[14px] text-[var(--text-secondary)]">
@@ -448,7 +501,9 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                           ? "This needs the verified deposit and the dock's key."
                           : !fundingOk
                           ? "This needs the verified deposit."
-                          : "This needs the dock's key."}
+                          : !dockReady
+                          ? "This needs the dock's key."
+                          : "This needs the carrier to confirm where it gets paid."}
                       </p>
                       <Button
                         size="lg"

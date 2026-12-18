@@ -29,6 +29,7 @@ export function getTokens(loadId: string): Partial<LoadTokens> {
     return {
       owner: typeof parsed.owner === "string" ? parsed.owner : undefined,
       dock: typeof parsed.dock === "string" ? parsed.dock : undefined,
+      carrier: typeof parsed.carrier === "string" ? parsed.carrier : undefined,
     };
   } catch {
     return {};
@@ -49,6 +50,13 @@ export function dockInviteUrl(loadId: string): string | null {
   const token = getToken(loadId, "dock");
   if (!token) return null;
   return `${window.location.origin}/dock/${encodeURIComponent(loadId)}#t=${token}`;
+}
+
+/** Link a dispatcher shares with the carrier, so the carrier can say where it gets paid. The token rides in the fragment. */
+export function carrierInviteUrl(loadId: string): string | null {
+  const token = getToken(loadId, "carrier");
+  if (!token) return null;
+  return `${window.location.origin}/carrier/${encodeURIComponent(loadId)}#t=${token}`;
 }
 
 /** Link that opens this load on another device with owner access. The token rides in the fragment. */
@@ -98,6 +106,29 @@ export function ingestDockInvite(loadId: string): Promise<void> | null {
   return claim;
 }
 
+const pendingCarrierClaims = new Map<string, Promise<void>>();
+
+/** Same pattern as the dock invite: keep #t=<token>, strip the fragment, swap it for a fresh token on the server. */
+export function ingestCarrierInvite(loadId: string): Promise<void> | null {
+  const m = window.location.hash.match(/(?:^#|&)t=([0-9a-fA-F]{16,128})/);
+  if (!m) return pendingCarrierClaims.get(loadId) ?? null;
+  setTokens(loadId, { carrier: m[1].toLowerCase() });
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  const claim = fetch(`${API_BASE}/api/loads/${encodeURIComponent(loadId)}/carrier-claim`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Neto-Token": m[1].toLowerCase() },
+    body: "{}",
+  })
+    .then(async (res) => {
+      if (!res.ok) return;
+      const data = (await res.json()) as { carrierToken?: string };
+      if (data.carrierToken) setTokens(loadId, { carrier: data.carrierToken });
+    })
+    .catch(() => undefined);
+  pendingCarrierClaims.set(loadId, claim);
+  return claim;
+}
+
 /* ---------- operator key for server-wide settings (webhooks) ---------- */
 
 const ADMIN_KEY = "neto.adminKey";
@@ -135,6 +166,10 @@ const CODE_MESSAGES: Record<string, string> = {
     "Add the carrier's payout address (starts with ckt1). Neto pays the carrier there on chain when the load settles.",
   POOL_FUNDING_DISABLED:
     "Pool funding is switched off on this server. Create the load with wallet funding.",
+  CARRIER_ADDRESS_UNCONFIRMED:
+    "The carrier has not confirmed where it gets paid yet. Send it the carrier link and wait for it to confirm.",
+  CARRIER_ADDRESS_LOCKED: "The payout address can only be changed before escrow is locked.",
+  INVALID_ADDRESS: "That is not a CKB testnet address. It starts with ckt1.",
   ASSISTANT_DISABLED: "The assistant is not switched on for this server.",
   ASSISTANT_UPSTREAM: "The assistant could not get an answer just now. Try again in a moment.",
 };
@@ -262,6 +297,9 @@ export const netoApi = {
   /** Dock device registers only H = SHA256(R). Dock token. */
   dockHash: (id: string, paymentHash: string) =>
     postJson<LoadResponse>(`/api/loads/${id}/dock-hash`, { paymentHash }, { auth: { loadId: id, role: "dock" } }),
+  /** Carrier token. The carrier says where it gets paid. */
+  confirmCarrierAddress: (id: string, address: string) =>
+    postJson<LoadResponse>(`/api/loads/${id}/carrier-address`, { address }, { auth: { loadId: id, role: "carrier" } }),
   /** Owner token. Locks escrow to the hash the dock registered. */
   dispatchLoad: (id: string) =>
     postJson<LoadResponse>(`/api/loads/${id}/dispatch`, {}, { auth: { loadId: id, role: "owner" } }),

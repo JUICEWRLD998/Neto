@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-
 import { Layout } from "@/components/Layout";
 import { useNetoStream } from "@/lib/api";
 import { ClaimPage } from "@/pages/ClaimPage";
+import { CarrierPage } from "@/pages/CarrierPage";
 import { DockPage } from "@/pages/DockPage";
 import { Integrations } from "@/pages/Integrations";
 import { DispatchBoard } from "@/pages/DispatchBoard";
@@ -44,6 +45,10 @@ export default function App() {
             }
           />
           <Route path="/loads/:id" element={<LoadRedirect />} />
+          <Route
+            path="/carrier/:id"
+            element={<CarrierPage snapshot={snapshot} onSnapshot={setSnapshot} />}
+          />
           <Route
             path="/dock/:id"
             element={<DockPage snapshot={snapshot} onSnapshot={setSnapshot} />}
