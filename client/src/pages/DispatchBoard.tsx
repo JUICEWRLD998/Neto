@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, ExternalLink, Plus, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -67,8 +67,13 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
   const [destination, setDestination] = useState("");
   const [equipment, setEquipment] = useState("");
   const [dockName, setDockName] = useState("");
-  const [asset, setAsset] = useState<Asset>("CKB");
+  // nUSD is the default: freight settles in a dollar-pegged unit. CKB stays for loads funded from a connected wallet.
+  const [asset, setAsset] = useState<Asset>("nUSD");
   const [carrierNetCkb, setCarrierNetCkb] = useState<number | "">("");
+  const serverHasNusd = snapshot ? snapshot.assets.includes("nUSD") : true;
+  useEffect(() => {
+    if (!serverHasNusd) setAsset("CKB");
+  }, [serverHasNusd]);
   const [brokerFeePct, setBrokerFeePct] = useState<number | "">("");
   const [carrierAddress, setCarrierAddress] = useState("");
   const [detentionFreeHours, setDetentionFreeHours] = useState<number | "">(2);
