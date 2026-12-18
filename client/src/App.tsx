@@ -4,7 +4,9 @@ import { useNetoStream } from "@/lib/api";
 import { ClaimPage } from "@/pages/ClaimPage";
 import { CarrierPage } from "@/pages/CarrierPage";
 import { DockPage } from "@/pages/DockPage";
+import { ImportLoads } from "@/pages/ImportLoads";
 import { Integrations } from "@/pages/Integrations";
+import { MyLoads } from "@/pages/MyLoads";
 import { DispatchBoard } from "@/pages/DispatchBoard";
 import { Documents } from "@/pages/Documents";
 import { Money } from "@/pages/Money";
@@ -44,6 +46,8 @@ export default function App() {
               />
             }
           />
+          <Route path="/my-loads" element={<MyLoads snapshot={snapshot} />} />
+          <Route path="/import" element={<ImportLoads snapshot={snapshot} onSnapshot={setSnapshot} />} />
           <Route path="/loads/:id" element={<LoadRedirect />} />
           <Route
             path="/carrier/:id"

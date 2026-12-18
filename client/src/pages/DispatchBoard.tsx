@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, ExternalLink, Plus, X } from "lucide-react";
+import { ArrowRight, ExternalLink, Plus, Upload, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -203,10 +203,18 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
             Dispatch loads, track escrow status, and inspect on-chain receipts.
           </p>
         </div>
-        <Button size="md" onClick={() => setDrawerOpen(true)}>
-          <Plus className="h-4 w-4" />
-          New load
-        </Button>
+        <div className="flex items-center gap-2">
+          <Link to="/import">
+            <Button size="md" variant="secondary">
+              <Upload className="h-4 w-4" />
+              Import CSV
+            </Button>
+          </Link>
+          <Button size="md" onClick={() => setDrawerOpen(true)}>
+            <Plus className="h-4 w-4" />
+            New load
+          </Button>
+        </div>
       </div>
 
       {/* Calm 4-column KPI strip */}

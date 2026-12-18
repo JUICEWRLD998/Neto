@@ -3,6 +3,7 @@ import { Gavel, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { EvidencePanel } from "@/components/EvidencePanel";
 import { getAdminKey, netoApi, setAdminKey } from "@/lib/api";
 import { cn, formatAmount, shortAddress } from "@/lib/utils";
 import type { LoadRecord, SystemSnapshot } from "@/types";
@@ -73,6 +74,8 @@ function DisputeRow({ load, onSnapshot }: { load: LoadRecord; onSnapshot: (s: Sy
           <dd className="tabular-nums text-[var(--text-primary)]">{formatAmount(load.funding?.amountCkb ?? 0, "CKB")}</dd>
         </div>
       </dl>
+
+      <EvidencePanel loadId={load.id} as="operator" canAdd={null} evidenceCount={dispute?.evidenceCount ?? 0} />
 
       <fieldset className="space-y-2">
         <legend className="sr-only">Decision for load {load.id}</legend>

@@ -223,6 +223,20 @@ const ENDPOINTS: Endpoint[] = [
     response: `{ "load": { "id": "1042", "funding": { "status": "disputed", "dispute": { "contestNote": "…" } } }, "state": { "…": "snapshot" } }`,
   },
   {
+    id: "dispute-evidence",
+    method: "POST",
+    path: "/api/loads/:id/evidence",
+    auth: "Dock or carrier token",
+    summary:
+      "Adds a note (3 to 500 characters) and an optional photo while a rejection is under review or contested. The photo is a png, jpeg or webp data URL of at most 300 KB. Each side can add 5 items. The dispatcher's owner token is refused (403). After the decision the route answers 409 NOT_UNDER_REVIEW. Read the items with GET /api/loads/:id/evidence, using any role token or the operator key.",
+    body: `{ "note": "Photo of the crushed pallets", "image": "data:image/jpeg;base64,/9j/4AAQ…" }`,
+    curl: `curl -X POST $NETO/api/loads/1042/evidence \\
+  -H "Content-Type: application/json" \\
+  -H "X-Neto-Token: $DOCK_TOKEN" \\
+  -d '{"note":"Photo of the crushed pallets"}'`,
+    response: `{ "load": { "id": "1042", "funding": { "dispute": { "evidenceCount": 1 } } }, "state": { "…": "snapshot" } }`,
+  },
+  {
     id: "resolve-dispute",
     method: "POST",
     path: "/api/loads/:id/resolve-dispute",

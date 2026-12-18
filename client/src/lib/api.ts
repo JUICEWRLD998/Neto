@@ -3,6 +3,7 @@ import type {
   AssistantStatus,
   AssistantTurn,
   Asset,
+  EvidenceItem,
   FmcsaRecord,
   FundingMode,
   LoadRecord,
@@ -183,7 +184,11 @@ const CODE_MESSAGES: Record<string, string> = {
   CARRIER_ADDRESS_LOCKED: "The payout address can only be changed before escrow is locked.",
   INVALID_ADDRESS: "That is not a CKB testnet address. It starts with ckt1.",
   NOT_CONTESTABLE: "This rejection can no longer be contested.",
-  NOTE_REQUIRED: "Say in a few words why the rejection is wrong.",
+  NOTE_REQUIRED: "Write a few words, at least 3 characters.",
+  INVALID_IMAGE: "That file is not a photo Neto can keep. Use a png, jpeg or webp image.",
+  IMAGE_TOO_LARGE: "That photo is too large even after shrinking. Pick a smaller one.",
+  NOT_UNDER_REVIEW: "Evidence can be added only while a rejection is under review or contested.",
+  EVIDENCE_LIMIT: "You added the most items allowed for this load.",
   NOT_IN_DISPUTE: "This load has no rejection waiting for a decision.",
   INVALID_SPLIT: "That split is not allowed. The carrier share must be at least 100 CKB and less than its agreed pay, and the shipper must keep at least 63 CKB.",
   INVALID_OUTCOME: "Pick refund, pay the carrier, or split.",
@@ -320,6 +325,20 @@ export const netoApi = {
   /** Carrier token. The carrier contests a rejection while its review window is open. */
   contestRejection: (id: string, note: string) =>
     postJson<LoadResponse>(`/api/loads/${id}/contest`, { note }, { auth: { loadId: id, role: "carrier" } }),
+  /** Dock or carrier token. Adds a note and an optional small photo while a rejection is under review. */
+  addEvidence: (id: string, role: "dock" | "carrier", note: string, image?: string) =>
+    postJson<LoadResponse>(`/api/loads/${id}/evidence`, { note, image }, { auth: { loadId: id, role } }),
+  /** Anyone on the load (their token) or the operator (admin key) can read the evidence. */
+  listEvidence: async (id: string, as: TokenRole | "operator"): Promise<EvidenceItem[]> => {
+    const headers: Record<string, string> = as === "operator" ? adminHeaders() : {};
+    if (as !== "operator") {
+      const token = getToken(id, as);
+      if (token) headers["X-Neto-Token"] = token;
+    }
+    const res = await fetch(`${API_BASE}/api/loads/${id}/evidence`, { headers });
+    if (!res.ok) return [];
+    return ((await res.json()) as { items: EvidenceItem[] }).items;
+  },
   /** Operator key. Decides a contested rejection. */
   resolveDispute: (id: string, body: { outcome: string; carrierPayCkb?: number; note?: string }) =>
     postJson<LoadResponse>(`/api/loads/${id}/resolve-dispute`, body, { admin: true }),

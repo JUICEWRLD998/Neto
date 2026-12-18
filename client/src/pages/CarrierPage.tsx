@@ -4,6 +4,7 @@ import { CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { EvidencePanel } from "@/components/EvidencePanel";
 import { carrierLinkWasAlreadyUsed, getToken, ingestCarrierInvite, netoApi } from "@/lib/api";
 import { cn, formatAmount, formatHoldCountdown, looksLikeTestnetAddress, shortAddress } from "@/lib/utils";
 import type { LoadRecord, SystemSnapshot } from "@/types";
@@ -152,6 +153,12 @@ export function CarrierPage({ snapshot, onSnapshot }: CarrierPageProps) {
             You contested: {dispute.contestNote}. The deposit is held until an operator decides.
           </p>
         )}
+        <EvidencePanel
+          loadId={load.id}
+          as="carrier"
+          canAdd={hasToken && (fundingStatus === "in_review" || fundingStatus === "disputed") ? "carrier" : null}
+          evidenceCount={dispute.evidenceCount}
+        />
         {dispute.resolution && <p className="text-[var(--text-secondary)]">{resolutionText[dispute.resolution]}</p>}
       </CardContent>
     </Card>

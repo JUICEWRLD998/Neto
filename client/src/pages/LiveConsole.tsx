@@ -24,6 +24,7 @@ import { MoneyTrail } from "@/components/MoneyTrail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { ShareLink } from "@/components/ShareLink";
 import { carrierInviteUrl, dockInviteUrl, getToken, ingestOwnerRecovery, netoApi, ownerRecoveryUrl } from "@/lib/api";
 import {
   CUSTODY_SENTENCE,
@@ -411,18 +412,11 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                             and registers only its hash. The access token sits after the # in the
                             link, which browsers do not send to servers.
                           </p>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => copyValue("dock-invite", inviteUrl)}
-                          >
-                            {copiedId === "dock-invite" ? (
-                              <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" />
-                            )}
-                            {copiedId === "dock-invite" ? "Copied" : "Copy dock link"}
-                          </Button>
+                          <ShareLink
+                            url={inviteUrl}
+                            subject={`Dock link for load ${load.id}`}
+                            message={`Open this on the receiving dock's phone. It releases the payment for load ${load.id} when the cargo is accepted.`}
+                          />
                         </div>
                       </div>
                     ) : (
@@ -464,14 +458,11 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                               money cannot be sent to an address the dispatcher chose. The token sits after the # in
                               the link, which browsers do not send to servers.
                             </p>
-                            <Button size="sm" variant="secondary" onClick={() => copyValue("carrier-invite", carrierLink)}>
-                              {copiedId === "carrier-invite" ? (
-                                <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
-                              ) : (
-                                <Copy className="h-3.5 w-3.5" />
-                              )}
-                              {copiedId === "carrier-invite" ? "Copied" : "Copy carrier link"}
-                            </Button>
+                            <ShareLink
+                              url={carrierLink}
+                              subject={`Carrier link for load ${load.id}`}
+                              message={`Open this to say where you get paid for load ${load.id}. Only you can set your payout address.`}
+                            />
                           </div>
                         ) : (
                           <p className="text-[13px] text-[var(--text-secondary)]">
@@ -648,18 +639,11 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                   </p>
 
                   {inviteUrl && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => copyValue("dock-invite", inviteUrl)}
-                    >
-                      {copiedId === "dock-invite" ? (
-                        <Check className="h-3.5 w-3.5 text-[var(--status-success)]" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                      {copiedId === "dock-invite" ? "Copied" : "Copy dock link"}
-                    </Button>
+                    <ShareLink
+                      url={inviteUrl}
+                      subject={`Dock link for load ${load.id}`}
+                      message={`Open this on the receiving dock's phone. It releases the payment for load ${load.id} when the cargo is accepted.`}
+                    />
                   )}
 
                   {load.lastAttackError && (

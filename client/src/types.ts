@@ -34,6 +34,15 @@ export interface LoadDispute {
   resolution: "refund" | "pay_carrier" | "split" | "no_contest" | null;
   resolutionNote: string | null;
   carrierPaidCkb: string | null;
+  evidenceCount: number;
+}
+
+export interface EvidenceItem {
+  id: number;
+  party: "dock" | "carrier";
+  note: string;
+  imageDataUrl: string | null;
+  createdAt: string;
 }
 
 export interface FundingRecord {

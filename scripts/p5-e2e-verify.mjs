@@ -663,6 +663,20 @@ const ownerContest = await req("POST", `/api/loads/${h1.load.id}/contest`, { not
 assert(ownerContest.status === 403, `The dispatcher must not contest for the carrier, got ${ownerContest.status}`);
 const contestH = await req("POST", `/api/loads/${h1.load.id}/contest`, { note: "Cargo was fine at the door, photos taken" }, h1.tokens.carrier);
 assert(contestH.ok, `Contest failed: ${JSON.stringify(contestH.data)}`);
+// Evidence: both sides attach notes (the dock with a photo), the dispatcher cannot, and the people on the load and the operator can read it.
+const PNG_1PX = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const evDock = await req("POST", `/api/loads/${h1.load.id}/evidence`, { note: "Photo of the crushed pallets", image: PNG_1PX }, h1.tokens.dock);
+assert(evDock.ok, `Dock evidence failed: ${JSON.stringify(evDock.data)}`);
+const evCarrier = await req("POST", `/api/loads/${h1.load.id}/evidence`, { note: "Loaded and strapped at pickup, signed BOL" }, h1.tokens.carrier);
+assert(evCarrier.ok, `Carrier evidence failed: ${JSON.stringify(evCarrier.data)}`);
+const evOwner = await req("POST", `/api/loads/${h1.load.id}/evidence`, { note: "dispatcher note" }, h1.tokens.owner);
+assert(evOwner.status === 403, `The dispatcher must not add evidence for either side, got ${evOwner.status}`);
+const evRead = await req("GET", `/api/loads/${h1.load.id}/evidence`, undefined, h1.tokens.owner);
+assert(evRead.ok && evRead.data.items.length === 2 && evRead.data.items[0].imageDataUrl === PNG_1PX, "The people on the load must read both evidence items");
+const evStranger = await req("GET", `/api/loads/${h1.load.id}/evidence`, undefined, "f".repeat(64));
+assert(evStranger.status === 403, `A stranger must not read evidence, got ${evStranger.status}`);
+const evOperator = await fetch(`${API}/api/loads/${h1.load.id}/evidence`, { headers: { "X-Neto-Admin": ADMIN_KEY } });
+assert(evOperator.status === 200, `The operator must read evidence, got ${evOperator.status}`);
 const noKeyH = await adminReq(`/api/loads/${h1.load.id}/resolve-dispute`, { outcome: "pay_carrier" }, "wrong-key");
 assert(noKeyH.status === 401, `A wrong operator key must be refused, got ${noKeyH.status}`);
 const decideH = await adminReq(`/api/loads/${h1.load.id}/resolve-dispute`, { outcome: "pay_carrier", note: "Photos show intact cargo" });
@@ -694,6 +708,9 @@ proof.scenarios.rejectionReview = {
   depositTx: h1.depositTx,
   heldDuringReview: reviewH.funding.status,
   dispatcherContestRefusedHttpStatus: ownerContest.status,
+  evidenceItemsRead: evRead.data.items.length,
+  dispatcherEvidenceRefusedHttpStatus: evOwner.status,
+  strangerEvidenceReadRefusedHttpStatus: evStranger.status,
   wrongOperatorKeyRefusedHttpStatus: noKeyH.status,
   operatorOutcome: "pay_carrier",
   disputePayoutTx: paidH.funding.payoutTx,

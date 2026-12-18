@@ -15,6 +15,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { EvidencePanel } from "@/components/EvidencePanel";
 import { getToken, ingestDockInvite, netoApi } from "@/lib/api";
 import { claimUrl, createDockKey, getDockKey } from "@/lib/dock-key";
 import { cn, formatAmount, shortHash } from "@/lib/utils";
@@ -239,6 +240,16 @@ export function DockPage({ snapshot, onSnapshot }: DockPageProps) {
             )}
           </CardContent>
         </Card>
+        {status === "CANCELLED" && load.funding?.dispute && (
+          <EvidencePanel
+            loadId={load.id}
+            as="dock"
+            canAdd={
+              hasToken && (load.funding.status === "in_review" || load.funding.status === "disputed") ? "dock" : null
+            }
+            evidenceCount={load.funding.dispute.evidenceCount}
+          />
+        )}
       </>
     );
   }

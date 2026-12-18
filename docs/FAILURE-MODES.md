@@ -106,6 +106,16 @@ At settlement, if the request omits the seal number, reefer temperature or inspe
 
 Evidence: the own-node receipt `0x85de022b…20aa` (`NT-5742`) carries seal `SL-57428`, temperature `Ambient (Dry)` and inspector `D. Okafor · Bay B-14`. The script that made it sent no inspection fields, so those values are the server's defaults and not data from a dock.
 
+## Database damaged or lost
+
+| Failure | What the code does |
+|---|---|
+| A bad write or a deleted row | The server copies the whole database every `NETO_BACKUP_EVERY_MINUTES` (default 6 hours) with SQLite's `VACUUM INTO`, which makes a consistent snapshot while the server runs, and keeps the newest `NETO_BACKUP_KEEP` files. To restore, stop the server and copy a file from `data/backups` over `data/neto.db`. |
+| A backup cannot be written (disk full, folder missing) | The error is recorded and shown as `backup.lastError` on `GET /api/health`. The server keeps running. |
+| The machine itself is lost | Not covered. The backups are on the same disk. Copy `data/backups` off the machine. A restore also needs the Fiber nodes' own data, which Neto does not back up. |
+
+Evidence: `server/test/backup.test.ts` checks that a snapshot opens and holds the tables, that old files are removed, and that a failed write is reported instead of thrown. The first backup was also written by the running server on 2026-12-18.
+
 ## Funding, payout and refund failures
 
 | Failure | What the code does |
