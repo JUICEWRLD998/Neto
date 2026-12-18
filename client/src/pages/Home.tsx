@@ -20,31 +20,31 @@ export function Home() {
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link to="/dispatch">
+              <Link to="/try">
                 <Button size="lg">
-                  Open workspace
+                  Try it live
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </Link>
-              <Link to="/live">
+              <Link to="/dispatch">
                 <Button variant="secondary" size="lg">
-                  View active load
+                  Open workspace
                 </Button>
               </Link>
             </div>
 
             <div className="mt-10 grid grid-cols-3 gap-6 border-t border-[var(--border-subtle)] pt-6 tabular-nums">
               <div>
-                <div className="text-xl font-semibold text-[var(--text-primary)]">&lt;200ms</div>
-                <div className="mt-0.5 text-[13px] text-[var(--text-muted)]">POD clearing</div>
+                <div className="text-xl font-semibold text-[var(--text-primary)]">118 ms</div>
+                <div className="mt-0.5 text-[13px] text-[var(--text-muted)]">Median, dock signs to paid</div>
               </div>
               <div>
-                <div className="text-xl font-semibold text-[var(--text-primary)]">$0</div>
-                <div className="mt-0.5 text-[13px] text-[var(--text-muted)]">Broker custody</div>
+                <div className="text-xl font-semibold text-[var(--text-primary)]">None</div>
+                <div className="mt-0.5 text-[13px] text-[var(--text-muted)]">Held by the broker</div>
               </div>
               <div>
                 <div className="text-xl font-semibold text-[var(--text-primary)]">0%</div>
-                <div className="mt-0.5 text-[13px] text-[var(--text-muted)]">Detention skim</div>
+                <div className="mt-0.5 text-[13px] text-[var(--text-muted)]">Broker cut of detention</div>
               </div>
             </div>
           </div>
@@ -76,10 +76,10 @@ export function Home() {
 
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 text-[12px] sm:px-5">
                 <span className="font-medium text-[var(--text-secondary)]">
-                  Example load: Chicago, IL to Atlanta, GA, 53&apos; reefer
+                  Example: a 1,500 nUSD load with an 8% broker fee
                 </span>
                 <span className="font-medium text-[var(--status-success-text)]">
-                  Settled in 122ms on testnet
+                  Settled in 118 ms on Pudge testnet
                 </span>
               </div>
 
@@ -88,20 +88,20 @@ export function Home() {
                   <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-3">
                     <div className="text-[12px] text-[var(--text-secondary)]">1. Shipper locks</div>
                     <div className="mt-0.5 text-[16px] font-semibold text-[var(--text-primary)]">
-                      $1,620.00
+                      1,620.00 nUSD
                     </div>
                     <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                      3-hop Hold Invoice
+                      one hold invoice, 3 hops
                     </div>
                   </div>
 
                   <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-3">
                     <div className="text-[12px] text-[var(--text-secondary)]">2. Broker relay</div>
                     <div className="mt-0.5 text-[16px] font-semibold text-[var(--text-primary)]">
-                      +$120.00
+                      +120.00 nUSD
                     </div>
                     <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                      8.0% fee · $0 custody
+                      8% fee, holds nothing
                     </div>
                   </div>
 
@@ -110,10 +110,10 @@ export function Home() {
                       3. Carrier at dock
                     </div>
                     <div className="mt-0.5 text-[16px] font-semibold text-[var(--status-success-text)]">
-                      +$1,500.00
+                      +1,500.00 nUSD
                     </div>
                     <div className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                      + live detention · CKB cell
+                      + detention, receipt on CKB
                     </div>
                   </div>
                 </div>
@@ -128,11 +128,11 @@ export function Home() {
         <div className="mx-auto max-w-[1160px] px-4 py-16 sm:px-6 sm:py-20">
           <div className="max-w-xl">
             <h2 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
-              How three-hop clearing works
+              How one load is paid
             </h2>
             <p className="mt-2 text-[15px] text-[var(--text-secondary)]">
-              Every load settles natively over Fiber Network channels and writes an auditable
-              receipt on Nervos CKB.
+              The payment moves over Fiber Network channels. The receipt is a cell on Nervos CKB
+              that anyone can check.
             </p>
           </div>
 
@@ -142,11 +142,12 @@ export function Home() {
                 <Lock className="h-4 w-4" strokeWidth={1.75} />
               </div>
               <h3 className="text-[16px] font-semibold text-[var(--text-primary)]">
-                Lock escrow with zero broker custody
+                The shipper locks the payment
               </h3>
               <p className="text-[14px] leading-relaxed text-[var(--text-secondary)]">
-                The shipper locks freight plus the broker&apos;s exact commission on a three-hop
-                Hold Invoice. Brokers cannot touch carrier funds before delivery.
+                Freight pay plus the broker&apos;s disclosed fee is locked on one hold invoice that
+                runs shipper, broker, carrier. It is tied to a hash the receiving dock made, so the broker
+                cannot claim it.
               </p>
             </div>
 
@@ -155,11 +156,11 @@ export function Home() {
                 <Zap className="h-4 w-4" strokeWidth={1.75} />
               </div>
               <h3 className="text-[16px] font-semibold text-[var(--text-primary)]">
-                Stream dock detention per minute
+                Detention is paid while the truck waits
               </h3>
               <p className="text-[14px] leading-relaxed text-[var(--text-secondary)]">
-                Once free unloading time expires, direct keysend micropayments flow straight from
-                shipper to carrier with zero broker skim.
+                After the free unloading time, small keysend payments go straight from shipper to
+                carrier each minute. In this testnet demo the clock runs fast: 2 seconds stand for 1 minute.
               </p>
             </div>
 
@@ -168,11 +169,11 @@ export function Home() {
                 <FileCheck2 className="h-4 w-4" strokeWidth={1.75} />
               </div>
               <h3 className="text-[16px] font-semibold text-[var(--text-primary)]">
-                Settle at the dock and archive on CKB
+                The dock releases, everyone is paid
               </h3>
               <p className="text-[14px] leading-relaxed text-[var(--text-secondary)]">
-                Signing delivery releases the dock's key, paying carrier and broker atomically in
-                under 200ms (122 to 156ms measured on Pudge testnet) and writing a receipt cell on CKB.
+                When the dock signs, its key settles the payment. Carrier and broker are paid in the
+                same step (median 118 ms over 46 testnet runs), and a receipt cell is written on CKB.
               </p>
             </div>
           </div>
@@ -185,11 +186,12 @@ export function Home() {
           <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-start">
             <div className="lg:col-span-4">
               <h2 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
-                Built for spot-market freight economics
+                Why carriers and brokers would switch
               </h2>
               <p className="mt-2.5 text-[14px] leading-relaxed text-[var(--text-secondary)]">
-                Small carriers lose 3% to factoring, collect under half of dock detention invoices,
-                and face $500M to $700M per year in double-brokering fraud.
+                Carriers wait 30 to 45 days for freight pay, or pay 1 to 5% for quick pay. Detention is
+                billed after the fact. Truckstop counted more than $455 million in reported freight fraud
+                losses in 2024. Sources are in the repository&apos;s MARKET.md.
               </p>
             </div>
 
@@ -197,67 +199,67 @@ export function Home() {
               <table className="w-full border-collapse text-left text-[13px] tabular-nums">
                 <thead>
                   <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
-                    <th className="px-4 py-3 font-medium">Metric ($1,500 spot load)</th>
-                    <th className="px-4 py-3 text-right font-medium">Legacy (ACH + Factor)</th>
+                    <th className="px-4 py-3 font-medium">A 1,500 dollar spot load</th>
+                    <th className="px-4 py-3 text-right font-medium">Today (invoice, ACH, quick pay)</th>
                     <th className="px-4 py-3 text-right font-medium text-[var(--text-primary)]">
-                      Neto on Fiber + CKB
+                      Neto on Fiber and CKB
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   <tr>
                     <td className="px-4 py-3.5 font-medium text-[var(--text-primary)]">
-                      Carrier payout speed
+                      When the carrier is paid
                     </td>
                     <td className="px-4 py-3.5 text-right text-[var(--text-secondary)]">
-                      30 to 60 days
+                      30 to 45 days after invoice
                     </td>
                     <td className="px-4 py-3.5 text-right font-medium text-[var(--status-success-text)]">
-                      &lt;200ms at the dock
+                      When the dock signs
                     </td>
                   </tr>
                   <tr>
                     <td className="px-4 py-3.5 font-medium text-[var(--text-primary)]">
-                      Working-capital cost
+                      Cost to be paid fast
                     </td>
                     <td className="px-4 py-3.5 text-right text-[var(--text-secondary)]">
-                      $45.00 (3% factoring)
+                      $37.50 (2.5% quick pay)
                     </td>
                     <td className="px-4 py-3.5 text-right font-medium text-[var(--text-primary)]">
-                      $0.99 3-day float
+                      No quick-pay fee
                     </td>
                   </tr>
                   <tr>
                     <td className="px-4 py-3.5 font-medium text-[var(--text-primary)]">
-                      Dock detention collected
+                      Detention
                     </td>
                     <td className="px-4 py-3.5 text-right text-[var(--text-secondary)]">
-                      &lt;50% paid weeks later
+                      Invoiced after the load
                     </td>
                     <td className="px-4 py-3.5 text-right font-medium text-[var(--status-success-text)]">
-                      100% live per minute
+                      Paid each minute of the wait
                     </td>
                   </tr>
                   <tr>
                     <td className="px-4 py-3.5 font-medium text-[var(--text-primary)]">
-                      Broker custody of carrier funds
+                      Who holds the carrier&apos;s pay
                     </td>
                     <td className="px-4 py-3.5 text-right text-[var(--text-secondary)]">
-                      100% (theft exposure)
+                      The broker
                     </td>
                     <td className="px-4 py-3.5 text-right font-medium text-[var(--status-success-text)]">
-                      $0 (HTLC-locked)
+                      Nobody: locked on Fiber
                     </td>
                   </tr>
                   <tr>
                     <td className="px-4 py-3.5 font-medium text-[var(--text-primary)]">
-                      FMCSA 49 CFR § 371.3 record
+                      Record of the payment
                     </td>
                     <td className="px-4 py-3.5 text-right text-[var(--text-secondary)]">
-                      Manual PDF / email
+                      Broker&apos;s own books
                     </td>
                     <td className="px-4 py-3.5 text-right font-medium text-[var(--text-primary)]">
-                      Immutable CKB L1 cell
+                      Receipt cell on CKB
                     </td>
                   </tr>
                 </tbody>
@@ -272,16 +274,16 @@ export function Home() {
         <div className="mx-auto flex max-w-[1160px] flex-col gap-5 px-4 py-14 sm:px-6 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
-              Ready to clear your next load at the dock?
+              Run a load yourself
             </h2>
             <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
-              Dispatch a freight corridor, stream dock detention live, and generate an FMCSA receipt
-              automatically.
+              Book a load, release it from the dock phone, watch the broker fail to take it, and open
+              the receipt on CKB. About two minutes, on live testnet nodes.
             </p>
           </div>
-          <Link to="/dispatch" className="shrink-0">
+          <Link to="/try" className="shrink-0">
             <Button size="lg">
-              Open workspace
+              Try it live
               <ArrowRight className="h-4 w-4" />
             </Button>
           </Link>

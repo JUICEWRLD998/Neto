@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Sun,
   X,
+  PlayCircle,
 } from "lucide-react";
 import { NetoMark } from "@/components/NetoMark";
 import { useTheme } from "@/lib/theme";
@@ -30,6 +31,7 @@ interface LayoutProps {
 }
 
 const APP_NAV = [
+  { to: "/try", label: "Try it live", icon: PlayCircle },
   { to: "/dispatch", label: "Shipments", icon: Package },
   { to: "/live", label: "Load console", icon: Activity },
   { to: "/treasury", label: "Treasury", icon: Landmark },
@@ -99,7 +101,7 @@ export function Layout(props: LayoutProps) {
   const { pathname, search } = useLocation();
   // Everywhere except the phone pages for the dock and the carrier.
   const showAssistant =
-    !pathname.startsWith("/dock/") && !pathname.startsWith("/claim/") && !pathname.startsWith("/carrier/");
+    !pathname.startsWith("/dock/") && !pathname.startsWith("/claim/") && !pathname.startsWith("/carrier/") && pathname !== "/try";
   return (
     <>
       <LayoutShell {...props} />
@@ -191,6 +193,12 @@ function LayoutShell({ children, snapshot, connected, apiError, onRetry }: Layou
             {isLanding && (
               <nav className="hidden items-center gap-7 md:flex" aria-label="Primary">
                 <Link
+                  to="/try"
+                  className="text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+                >
+                  Try it live
+                </Link>
+                <Link
                   to="/dispatch"
                   className="text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
                 >
@@ -207,12 +215,6 @@ function LayoutShell({ children, snapshot, connected, apiError, onRetry }: Layou
                   className="text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
                 >
                   Treasury
-                </Link>
-                <Link
-                  to="/receipts"
-                  className="text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
-                >
-                  Receipts
                 </Link>
               </nav>
             )}

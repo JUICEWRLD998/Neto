@@ -128,6 +128,9 @@ export interface CoordinatorOptions {
   freeTimeSec?: number;
   detentionTickIntervalSec?: number;
   maxDetentionTicks?: number;
+  /** Wait between the three quick receipt tries, and before each background retry. Tests shorten them. */
+  mintRetryDelayMs?: number;
+  receiptRetryDelaysMs?: number[];
   countdownStepMs?: number;
   /** CKB access for deposits, payouts and refunds. Default: the live chain in live mode, a sandbox stand-in otherwise. */
   chain?: CkbChain;
@@ -161,6 +164,8 @@ export class NetoCoordinator {
   private freeTimeSec: number;
   private detentionTickIntervalSec: number;
   private maxDetentionTicks: number;
+  private mintRetryDelayMs: number;
+  private receiptRetryDelaysMs: number[];
   private countdownStepMs: number;
   private holdTtlMs: number;
   private expiryCheckMs: number;
@@ -197,6 +202,8 @@ export class NetoCoordinator {
     this.freeTimeSec = options.freeTimeSec ?? 5;
     this.detentionTickIntervalSec = options.detentionTickIntervalSec ?? 2;
     this.maxDetentionTicks = options.maxDetentionTicks ?? DEFAULT_MAX_DETENTION_TICKS;
+    this.mintRetryDelayMs = options.mintRetryDelayMs ?? 2000;
+    this.receiptRetryDelaysMs = options.receiptRetryDelaysMs ?? [15_000, 30_000, 60_000, 120_000];
     this.countdownStepMs = options.countdownStepMs ?? 1000;
     this.holdTtlMs = options.holdTtlMs ?? holdTtlMinutes() * 60_000;
     this.expiryCheckMs = options.expiryCheckMs ?? 30_000;
@@ -1008,7 +1015,7 @@ export class NetoCoordinator {
             "system",
             "info",
             `Demo detention cap reached (${maxTicks} ticks)`,
-            "Automatic detention ticks paused to preserve channel capacity. Click Reveal POD Key (R) to settle."
+            "Automatic detention ticks stop here to keep test channel capacity. The dock can release payment at any time."
           );
           this.broadcast();
         },
@@ -1159,7 +1166,20 @@ export class NetoCoordinator {
     };
     load.updatedAt = settledAt;
 
-    // Mint real FMCSA 49 CFR 371.3 POD Receipt Cell on CKB Pudge Testnet via @ckb-ccc/core
+    const pushSettledEvent = () =>
+      this.pushEvent(
+        load,
+        "dock",
+        "settled",
+        `POD Verified (Seal ${sealNumber} · ${reeferTempF}) → ${settledVia === "own-node" ? "settled on the carrier node" : `Cleared in ${settled.settleElapsedMs}ms`}`,
+        `Inspector ${inspectorName} released the key. ${
+          settledVia === "own-node"
+            ? "The carrier settled on its own fnn node."
+            : "Neto's hosted carrier node settled."
+        } Carrier +${load.carrierNetCkb} ${load.asset} freight (+${load.detentionTotalCkb} ${load.asset} detention). Broker earned exact +${load.brokerFeeCkb} ${load.asset} (${(load.brokerFeeBps / 100).toFixed(1)}%).`
+      );
+
+    // Write the receipt cell on CKB Pudge testnet via @ckb-ccc/core.
     const mintInput = {
       loadId: load.id,
       corridor: `${load.origin} -> ${load.destination}`,
@@ -1188,25 +1208,55 @@ export class NetoCoordinator {
         minted = await this.minter.mintPodReceiptCell(mintInput, { carrierAddress: load.carrierAddress });
       } catch (err) {
         mintError = err as Error;
-        if (attempt < 3) await new Promise((r) => setTimeout(r, 2000));
+        if (attempt < 3) await new Promise((r) => setTimeout(r, this.mintRetryDelayMs));
       }
     }
     if (!minted) {
       if (this.minter instanceof SimulatedCkbPodCellMinter) throw mintError;
+      pushSettledEvent();
+      // A wallet load's payout spends from the same wallet as the receipt, so only loads with no on-chain payout
+      // retry the receipt in the background. The two transactions would otherwise race for the same cells.
+      const retryLater = load.fundingMode !== "wallet";
       this.pushEvent(
         load,
         "system",
         "info",
-        "CKB receipt not written",
-        `The payment settled on Fiber, but the receipt cell could not be written to CKB after 3 tries: ${mintError?.message ?? "unknown error"}. No on-chain receipt exists for this load.`
+        retryLater ? "CKB receipt delayed" : "CKB receipt not written",
+        retryLater
+          ? `The payment settled on Fiber, but the CKB node did not answer (${mintError?.message ?? "unknown error"}). Neto tries again over the next few minutes.`
+          : `The payment settled on Fiber, but the receipt cell could not be written to CKB after 3 tries: ${mintError?.message ?? "unknown error"}. No on-chain receipt exists for this load.`
       );
       this.db.saveLoad(load);
+      if (retryLater) {
+        this.retryReceiptLater(load.id, mintInput, { preimageR, sealNumber, reeferTempF, inspectorName, settledAt });
+      }
       this.funding.startPayout(load);
       this.broadcast();
       this.webhooks.notifyLoad("load.settled", load);
       return load;
     }
 
+    pushSettledEvent();
+    const receipt = this.recordReceipt(load, minted, { preimageR, sealNumber, reeferTempF, inspectorName, settledAt });
+
+    this.broadcast();
+    this.webhooks.notifyLoad("load.settled", load);
+
+    // The payout comes from the same carrier wallet as the receipt, so it waits for the receipt's block.
+    // It runs in the background: a payout problem never changes the settlement that already happened.
+    const receiptCommit = this.watchReceiptCommit(load.id, minted, receipt);
+    this.funding.startPayout(load, receiptCommit ?? undefined);
+
+    return load;
+  }
+
+  /** Saves a minted receipt on the load and in the receipts table, and puts it on the timeline. */
+  private recordReceipt(
+    load: LoadRecord,
+    minted: Awaited<ReturnType<PodCellMinter["mintPodReceiptCell"]>>,
+    ctx: { preimageR: string; sealNumber: string; reeferTempF: string; inspectorName: string; settledAt: string }
+  ): PodReceipt {
+    const { preimageR, sealNumber, reeferTempF, inspectorName, settledAt } = ctx;
     load.ckbReceiptTxHash = minted.txHash;
     load.ckbExplorerUrl = minted.explorerUrl;
     this.db.saveLoad(load);
@@ -1217,7 +1267,7 @@ export class NetoCoordinator {
       corridor: minted.payload.corridor,
       asset: load.asset,
       proto: minted.payload.proto,
-      paymentHash: load.paymentHash,
+      paymentHash: load.paymentHash!,
       preimage: preimageR,
       podHash: minted.payload.podHash,
       sealNumber,
@@ -1240,41 +1290,30 @@ export class NetoCoordinator {
 
     this.pushEvent(
       load,
-      "dock",
-      "settled",
-      `POD Verified (Seal ${sealNumber} · ${reeferTempF}) → ${settledVia === "own-node" ? "settled on the carrier node" : `Cleared in ${settled.settleElapsedMs}ms`}`,
-      `Inspector ${inspectorName} released the key. ${
-        settledVia === "own-node"
-          ? "The carrier settled on its own fnn node."
-          : "Neto's hosted carrier node settled."
-      } Carrier +${load.carrierNetCkb} ${load.asset} freight (+${load.detentionTotalCkb} ${load.asset} detention). Broker earned exact +${load.brokerFeeCkb} ${load.asset} (${(load.brokerFeeBps / 100).toFixed(1)}%).`
-    );
-
-    this.pushEvent(
-      load,
       "system",
       "receipt",
       minted.source === "REAL_PUDGE_LIVE"
-        ? `FMCSA 49 CFR 371.3 CKB Cell broadcast on Pudge (${minted.dataBytesLength}B)`
-        : "FMCSA 49 CFR 371.3 POD Receipt recorded (sandbox)",
+        ? `Receipt cell written on CKB Pudge (${minted.dataBytesLength} bytes)`
+        : "Receipt recorded (sandbox, not on chain)",
       `tx=${minted.txHash.slice(0, 18)}… · podHash=${minted.payload.podHash.slice(0, 14)}… · Independently verifiable via testnet.ckb.dev/rpc.`
     );
+    return receipt;
+  }
 
-    this.broadcast();
-    this.webhooks.notifyLoad("load.settled", load);
-
-    // Background watcher updates receipt & SSE stream once Pudge block commits
+  /** Marks the receipt committed once its Pudge block lands. Returns the wait, or null for a sandbox receipt. */
+  private watchReceiptCommit(
+    loadId: string,
+    minted: Awaited<ReturnType<PodCellMinter["mintPodReceiptCell"]>>,
+    receipt: PodReceipt
+  ): Promise<unknown> | null {
     const receiptCommit = minted.source === "REAL_PUDGE_LIVE" ? this.minter.waitForCommit(minted.txHash) : null;
-    // The payout comes from the same carrier wallet as the receipt, so it waits for the receipt's block.
-    // It runs in the background: a payout problem never changes the settlement that already happened.
-    this.funding.startPayout(load, receiptCommit ?? undefined);
     if (receiptCommit) {
       void receiptCommit.then((committed) => {
         if (!committed) return;
         receipt.blockHash = committed.blockHash;
         receipt.txStatus = "committed";
         this.db.saveReceipt(receipt);
-        const current = this.loads.get(load.id);
+        const current = this.loads.get(loadId);
         if (current && current.ckbReceiptTxHash === minted.txHash) {
           this.pushEvent(
             current,
@@ -1287,8 +1326,44 @@ export class NetoCoordinator {
         this.broadcast();
       });
     }
+    return receiptCommit;
+  }
 
-    return load;
+  /**
+   * Tries the receipt again after a CKB RPC failure: at 15 s, 45 s, 105 s and 225 s after settlement.
+   * Only for loads with no on-chain payout. The timers never keep the process alive.
+   */
+  private retryReceiptLater(
+    loadId: string,
+    mintInput: Parameters<PodCellMinter["mintPodReceiptCell"]>[0],
+    ctx: { preimageR: string; sealNumber: string; reeferTempF: string; inspectorName: string; settledAt: string }
+  ): void {
+    const delays = this.receiptRetryDelaysMs;
+    const attempt = async (i: number): Promise<void> => {
+      const load = this.loads.get(loadId);
+      if (!load || load.ckbReceiptTxHash) return;
+      try {
+        const minted = await this.minter.mintPodReceiptCell(mintInput, { carrierAddress: load.carrierAddress });
+        const receipt = this.recordReceipt(load, minted, ctx);
+        this.watchReceiptCommit(loadId, minted, receipt);
+        this.broadcast();
+      } catch (err) {
+        if (i + 1 < delays.length) {
+          setTimeout(() => void attempt(i + 1), delays[i + 1]).unref();
+          return;
+        }
+        this.pushEvent(
+          load,
+          "system",
+          "info",
+          "CKB receipt not written",
+          `The payment settled on Fiber, but the receipt cell could not be written to CKB after ${3 + delays.length} tries: ${(err as Error).message}. No on-chain receipt exists for this load.`
+        );
+        this.db.saveLoad(load);
+        this.broadcast();
+      }
+    };
+    setTimeout(() => void attempt(0), delays[0]).unref();
   }
 
   async rejectDamagedLoad(

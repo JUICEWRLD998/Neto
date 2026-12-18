@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { ccc } from "@ckb-ccc/core";
 import cors from "@fastify/cors";
 import type { BackupService } from "./backup.js";
@@ -34,6 +35,18 @@ type IdParams = { Params: { id: string } };
 export async function buildApp(coordinator: NetoCoordinator, options: AppOptions = {}) {
   const app = Fastify({ logger: options.logger ?? false, trustProxy: options.trustProxy ?? false });
   await app.register(cors, { origin: true, allowedHeaders: ["Content-Type", "X-Neto-Token", "X-Neto-Admin"] });
+
+  // The state snapshot is several hundred kB of JSON. Gzip large JSON replies, which matters when the API sits
+  // behind a tunnel and the browser falls back to polling.
+  app.addHook("onSend", async (request, reply, payload) => {
+    if (typeof payload !== "string" || payload.length < 16_384) return payload;
+    if (!String(reply.getHeader("content-type") ?? "").includes("application/json")) return payload;
+    if (!/\bgzip\b/.test(String(request.headers["accept-encoding"] ?? ""))) return payload;
+    reply.header("Content-Encoding", "gzip");
+    reply.header("Vary", "Accept-Encoding");
+    reply.removeHeader("content-length");
+    return gzipSync(payload);
+  });
 
   const assistant = options.assistant ?? new Assistant({ findLoad: (id) => coordinator.findLoad(id) });
   const loadLimiter = new HourlyLimiter(options.maxLoadsPerHour ?? maxLoadsPerHour());

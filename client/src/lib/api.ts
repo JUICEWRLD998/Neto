@@ -450,6 +450,10 @@ export function useNetoStream() {
     let active = true;
     let source: EventSource | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    // Some tunnels (Cloudflare quick tunnels among them) buffer text/event-stream, so no event ever arrives.
+    // The server sends a snapshot as soon as the stream opens: if none arrives in 5 s, poll instead.
+    let streamWorks = false;
+    const startedAt = Date.now();
 
     const loadOnce = async () => {
       try {
@@ -472,6 +476,7 @@ export function useNetoStream() {
       if (!active) return;
       try {
         const parsed = JSON.parse((event as MessageEvent).data) as SystemSnapshot;
+        streamWorks = true;
         setSnapshot(parsed);
         setConnected(true);
         setError(null);
@@ -490,14 +495,13 @@ export function useNetoStream() {
       setConnected(false);
     };
 
-    // Auto-recover every 4s if initial connection failed while backend was starting
+    // Poll every 2 s while the stream delivers nothing. This also recovers when the API was still starting.
     pollTimer = setInterval(() => {
-      if (!active) return;
-      setSnapshot((cur) => {
-        if (!cur) void loadOnce();
-        return cur;
-      });
-    }, 4000);
+      if (!active || streamWorks) return;
+      if (Date.now() - startedAt < 5000) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void loadOnce();
+    }, 2000);
 
     return () => {
       active = false;

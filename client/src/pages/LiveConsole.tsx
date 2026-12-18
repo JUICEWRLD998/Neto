@@ -858,7 +858,7 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                   name: matchedReceipt?.txStatus
                     ? `Status: ${matchedReceipt.txStatus}`
                     : "Pending POD",
-                  meta: "FMCSA 371.3",
+                  meta: "Receipt cell",
                   active: load.status === "SETTLED",
                 },
               ].map((hop) => (

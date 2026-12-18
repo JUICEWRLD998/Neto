@@ -120,7 +120,7 @@ export function Receipts({ snapshot }: ReceiptsProps) {
     const inspection = [r.sealNumber, r.reeferTempF, r.inspectorName].some(Boolean)
       ? [r.sealNumber, r.reeferTempF, r.inspectorName].map((v) => v || NOT_ON_CHAIN).join(" · ")
       : NOT_ON_CHAIN;
-    w.document.write(`<!doctype html><html><head><title>FMCSA 49 CFR 371.3 Certificate · ${r.loadId}</title>
+    w.document.write(`<!doctype html><html><head><title>Neto settlement receipt · ${r.loadId}</title>
 <style>
 body{font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;padding:40px;max-width:720px;margin:auto;line-height:1.5}
 h1{font-size:20px;margin:0 0 4px} .sub{color:#595959;font-size:13px;margin-bottom:24px}
@@ -130,7 +130,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .mono{font-family:ui-monospace,monospace;font-size:11px;word-break:break-all;background:#f8f8f8;padding:12px;border:1px solid #e6e6e6;border-radius:6px}
 .badge{display:inline-block;padding:2px 8px;border-radius:4px;background:#dcfae5;color:#04250e;font-size:11px;font-weight:600}
 </style></head><body>
-<h1>FMCSA 49 CFR § 371.3 Broker Transaction &amp; POD Certificate</h1>
+<h1>Settlement and delivery receipt</h1>
 <div class="sub">Neto Fiber Settlement · Load #${r.loadId} · ${r.corridor} · settled in ${r.asset}${r.asset === "nUSD" ? " (test stablecoin on Pudge)" : ""}</div>
 <span class="badge">SHA256(R) == H VERIFIED ON CKB PUDGE TESTNET</span>
 <table>
@@ -159,7 +159,7 @@ td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
           Receipts
         </h1>
         <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
-          On-chain CKB proof-of-delivery cells and FMCSA 49 CFR § 371.3 records.
+          Proof-of-delivery receipt cells on CKB. Each holds the fields a broker keeps under 49 CFR 371.3: who paid, what the broker earned, and what the carrier received.
         </p>
       </div>
 

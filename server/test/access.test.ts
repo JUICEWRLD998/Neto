@@ -446,3 +446,19 @@ describe("Inspection fields", () => {
     assert.equal(inspection.inspectorName, "Not recorded");
   });
 });
+
+describe("Large JSON replies", () => {
+  it("are gzipped when the client accepts gzip, and plain otherwise", async () => {
+    const { app, call, createLoad } = await makeApp();
+    for (let i = 0; i < 12; i++) await createLoad();
+    const plain = await call("GET", "/api/state");
+    assert.equal(plain.headers["content-encoding"], undefined);
+    assert.ok(plain.body.length > 16_384, `snapshot is ${plain.body.length} bytes`);
+
+    const zipped = await app.inject({ method: "GET", url: "/api/state", headers: { "accept-encoding": "gzip, deflate" } });
+    assert.equal(zipped.headers["content-encoding"], "gzip");
+    assert.ok(zipped.rawPayload.length < plain.body.length / 3);
+    const { gunzipSync } = await import("node:zlib");
+    assert.deepEqual(JSON.parse(gunzipSync(zipped.rawPayload).toString("utf8")).loads.length, plain.json().loads.length);
+  });
+});

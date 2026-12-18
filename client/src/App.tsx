@@ -17,6 +17,7 @@ import { Receipts } from "@/pages/Receipts";
 import { Treasury } from "@/pages/Treasury";
 import NotFound from "@/pages/NotFound";
 import { TrustProof } from "@/pages/TrustProof";
+import { TryPage } from "@/pages/TryPage";
 
 function LoadRedirect() {
   const { id = "" } = useParams();
@@ -46,6 +47,7 @@ export default function App() {
               />
             }
           />
+          <Route path="/try" element={<TryPage snapshot={snapshot} onSnapshot={setSnapshot} />} />
           <Route path="/my-loads" element={<MyLoads snapshot={snapshot} />} />
           <Route path="/import" element={<ImportLoads snapshot={snapshot} onSnapshot={setSnapshot} />} />
           <Route path="/loads/:id" element={<LoadRedirect />} />

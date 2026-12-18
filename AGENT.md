@@ -12,13 +12,14 @@ Pointer note: line numbers are given for files that were not being edited at the
 |---|---|
 | Network | CKB Pudge testnet, Fiber `fnn v0.10.1` |
 | Contract addresses | None. There is no custom contract. The receipt is a data cell with a standard lock. |
-| Live URL | None yet |
-| Video | None yet in the repository |
+| Live URL | LIVE_URL (the Try it live page is LIVE_URL/try). Web app on Vercel; API and nodes on the author's PC through a tunnel, so it answers only while that PC is on. |
+| Video | VIDEO_URL |
 | Licence | MIT, [LICENSE](./LICENSE) |
 | Author | Mustapha Fadhlullah, solo entry |
-| Commit dates | First 2026-12-15, latest 2026-12-17 (`git log`) |
+| Commit dates | First 2026-12-15 (`git log`) |
 | Event | Show Me the Use Case: Fiber Network Product Hackathon, window 2026-12-04 to 2026-12-18 23:59 UTC. Single prize pool. |
 | Live evidence | `evidence/p5-e2e-proof.json`, `verifiedAt` 2026-12-17T14:18:22Z |
+| Realistic loads, 2026-12-18 | Five nUSD loads on US lanes (NT-1407, NT-7882, NT-8294, NT-3418, NT-8967), settled in 117 to 138 ms, receipts listed in README.md "Live testnet evidence". Median over 46 timed settlements: 118 ms. |
 | Receipt transactions | [`0x7b034132…7a87`](https://pudge.explorer.nervos.org/transaction/0x7b034132961a414dff6fb68efa576fa9d69f47922c028250348c4905500e7a87), [`0x85de022b…20aa`](https://pudge.explorer.nervos.org/transaction/0x85de022b379f3529a6f741637096490879b18a6fba69b4a37d24fbe4373520aa) |
 | Channel funding transactions | in `evidence/p0-spike-proof.json`, `channels.*.explorerUrl` |
 
@@ -160,10 +161,10 @@ The event lists nine criteria and has not published weights. Same names as the a
 - The payee's USDOT number is typed by the dispatcher and is not bound to the payee's wallet or node.
 - The dispatcher receives both the owner token and the dock token, so a dispatcher can register its own hash. The dock page shows when a hash came from another device. It does not prevent it.
 - Read routes are public. Webhook routes need the admin key.
-- No automated test covers a failed receipt mint. Hold expiry, a stopped broker node and an API restart were each run live once by hand (scratch scripts, not committed); resume numbering and expiry have unit tests.
+- `server/test/receipt-retry.test.ts` covers a failed receipt mint (delayed, then written in the background; or given up). It was not forced live. Hold expiry, a stopped broker node and an API restart were each run live once by hand (scratch scripts, not committed); resume numbering and expiry have unit tests.
 - The own-node settle path does not re-run the carrier check on the server.
 - Receipt cells are public, contain R after settlement, and lock about 195 CKB each (644 CKB for the first two, which used the old format).
-- No customer interviews, no hosted link.
+- No customer interviews. The hosted link depends on the author's PC staying on.
 
 ## Repo map
 

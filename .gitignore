@@ -42,3 +42,8 @@ design/refs/
 server/.env
 server/.env.*
 !server/.env.example
+
+.vercel
+
+# Internal design notes, not part of the submission
+design/

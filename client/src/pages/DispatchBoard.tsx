@@ -31,7 +31,13 @@ const BROKER_NAME_KEY = "neto.brokerName";
 /** A CKB cell needs at least 61 CKB, so a smaller deposit, payout or refund would fail on chain. */
 const MIN_WALLET_CARRIER_PAY = 100;
 
-type FilterTab = "all" | "active" | "settled" | "draft";
+type FilterTab = "all" | "active" | "settled" | "draft" | "tests";
+
+const IN_FLIGHT_STATUSES = ["LOCKED", "AT_DOCK", "DETENTION"];
+
+/** Early runs in small CKB amounts, from before the nUSD channels opened. Kept, but out of the main list. */
+const isCkbTestRun = (l: { asset: string; status: string }) =>
+  l.asset === "CKB" && !IN_FLIGHT_STATUSES.includes(l.status);
 
 function loadStatusBadge(status: LoadStatus) {
   switch (status) {
@@ -117,6 +123,8 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
       ["LOCKED", "AT_DOCK", "DETENTION"].includes(s) ? 0 : s === "DRAFT" ? 1 : s === "SETTLED" ? 2 : 3;
     return loads
       .filter((l) => {
+        if (filter === "tests") return isCkbTestRun(l);
+        if (isCkbTestRun(l)) return false;
         if (filter === "active") return ["LOCKED", "AT_DOCK", "DETENTION"].includes(l.status);
         if (filter === "settled") return l.status === "SETTLED";
         if (filter === "draft") return l.status === "DRAFT" || l.status === "CANCELLED";
@@ -260,19 +268,20 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
           <div className="flex items-center gap-1">
             {(
               [
-                { id: "all", label: `All (${loads.length})` },
+                { id: "all", label: `All (${loads.filter((l) => !isCkbTestRun(l)).length})` },
                 {
                   id: "active",
                   label: `Active (${loads.filter((l) => ["LOCKED", "AT_DOCK", "DETENTION"].includes(l.status)).length})`,
                 },
                 {
                   id: "settled",
-                  label: `Settled (${loads.filter((l) => l.status === "SETTLED").length})`,
+                  label: `Settled (${loads.filter((l) => l.status === "SETTLED" && !isCkbTestRun(l)).length})`,
                 },
                 {
                   id: "draft",
-                  label: `Draft (${loads.filter((l) => l.status === "DRAFT" || l.status === "CANCELLED").length})`,
+                  label: `Draft (${loads.filter((l) => (l.status === "DRAFT" || l.status === "CANCELLED") && !isCkbTestRun(l)).length})`,
                 },
+                { id: "tests", label: `Early CKB test runs (${loads.filter(isCkbTestRun).length})` },
               ] as const
             ).map((tab) => (
               <button
