@@ -111,7 +111,7 @@ In the hosted path, the carrier's hold invoice sits on a carrier node that Neto 
 3. **The dispatcher can act as the dock** (see above). The design relies on the dock noticing.
 4. **Identity is a typed number.** See the double-brokering section.
 5. **Hosted custody** for the last step, and one operator for all three nodes.
-6. **No tested behaviour for a stalled hop.** A hold expiry was run live with a 1 minute limit; the 23 hour wait was not.
+6. **Stalled hop and expiry were run once each, not at scale.** A broker node stopped before and after a lock was run live on 2026-12-18 (see `docs/FAILURE-MODES.md`), and a hold expiry with a 1 minute limit; the 23 hour wait and a long outage were not.
 7. **Testnet.** No mainnet funds have moved and no independent security review has been done.
 
 ## Wallet funding and custody
@@ -130,6 +130,8 @@ What it does not limit:
 - The operator can still refuse or fail to pay out. There is no on-chain escrow script holding the deposit. A production design would replace this step with non-custodial funding, such as the shipper opening a channel from their own node.
 - Each wallet load has its own exact deposit amount (a unique tail of up to 9,999,999 shannons), and a deposit of any other size is refused. This stops someone who sees a deposit on chain from posting its hash for their own load. Posting someone else's deposit to that same load is harmless, because the refund goes to the address that paid. The remaining chance is a collision: an attacker would have to create a load whose random tail equals the victim's, about 1 in 10 million per attempt, and load creation is rate limited. The exact amounts are part of the public load record.
 - A hold that nobody releases is cancelled and refunded after 23 hours by default (`NETO_HOLD_TTL_MINUTES`).
+- Anyone can check the books. `GET /api/custody` (and the Custody check card on the Trust proof page) compares what Neto owes depositors with what the shipper node wallet and its channels hold. It is a snapshot of our own nodes, not an independent audit, and our own test funds count toward holdings.
+- Deposits held at once are capped (`NETO_MAX_CUSTODY_CKB`, default 3,000 CKB on testnet), and a single deposit is limited by the per-load maximum, so the exposure is bounded.
 - Deposits, payouts and refunds are on chain, so each must be at least 61 CKB. Wallet-funded loads start at 100 CKB carrier pay.
 - nUSD loads are funded from Neto's own test pool, not from a wallet.
 

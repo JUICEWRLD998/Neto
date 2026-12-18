@@ -54,7 +54,9 @@ What Neto does not do: prove who the payee carrier really is. The dispatcher typ
 | Dock creates R on its own device; server gets only H | Working | Dock page `client/src/pages/DockPage.tsx`, key code `client/src/lib/dock-key.ts`. The live script plays the dock and sends only H. No automated browser test covers the dock page. |
 | Role tokens (owner, dock) | Working | Unit tests in `server/test/access.test.ts`; the live run checks the 401 and 403 answers. |
 | Door check against the payee USDOT | Working | Run live: wrong USDOT refused, right USDOT then released. |
-| FMCSA authority check | Not run live | Needs `FMCSA_WEBKEY`. Covered by a unit test with a stubbed FMCSA response. It has never run against the live FMCSA API. Without a key the authority is shown as UNVERIFIED and does not block release. |
+| FMCSA authority check | Not run live (no key, open data blocked from our machine) | Three providers, in order: the FMCSA QCMobile API (`FMCSA_WEBKEY`), the public open data on data.transportation.gov (no key; `FMCSA_SOCRATA_TOKEN` optional), and a company census CSV you download in your own browser (`FMCSA_CENSUS_CSV`). Covered by unit tests with stubbed answers. From our machine the open data host answers 403, so no provider has run live. With none available the authority shows as UNVERIFIED and does not block release. An INACTIVE answer blocks release; NOT FOUND blocks only when it comes from QCMobile. |
+| Custody check and cap | Working | `GET /api/custody` compares deposits owed with what Neto's shipper wallet and channels hold; the Trust proof page shows it. Deposits held at once are capped. A snapshot of our own nodes, not an audit. |
+| Node offline during a load, server restart mid-load | Working on testnet | Run live on 2026-12-18: lock refused cleanly with the broker down, release finishes after the broker returns, a load survives an API restart and the detention meter resumes. |
 | Detention stream by `keysend` with `custom_records` | Working, on a compressed clock | 5 seconds of free time stands for 2 hours; one 2 second tick stands for 1 minute. The stream uses a direct shipper-to-carrier channel that exists only because we operate all three nodes. |
 | Wallet funding: deposit verified on chain | Working on testnet | Scenario G of the live suite sends a real deposit from a separate wallet; the server verifies it, refuses a reused hash, and refuses to lock before funding. The browser wallet picker lists JoyID, MetaMask, OKX, UniSat and UTXO Global. Signing with a real wallet extension has not been tested. |
 | Settle on Neto's hosted carrier node, then on-chain payout | Working, custodial | Live run: the carrier address received exactly carrier net plus detention (101 CKB) through a committed payout. If the payout fails it is retried three times and then shown as failed, with a retry endpoint. Settlement never waits on it. |
@@ -129,7 +131,10 @@ Environment variables the server reads:
 | `OPENROUTER_API_KEY` | Switches on the read-only assistant. Put it in `server/.env` (gitignored), never in the browser. |
 | `OPENROUTER_MODEL` | Model for the assistant. Default `google/gemini-3.8-flash`. |
 | `NETO_TRUST_PROXY` | `1` when the API sits behind a reverse proxy, so the client IP comes from `X-Forwarded-For`. |
-| `FMCSA_WEBKEY` | FMCSA QCMobile web key. Without it the authority is UNVERIFIED. |
+| `FMCSA_WEBKEY` | FMCSA QCMobile web key. Optional. |
+| `FMCSA_SOCRATA_TOKEN` | Optional app token for the open data provider (sent as `X-App-Token`). |
+| `FMCSA_CENSUS_CSV` | Path to a company census CSV exported from data.transportation.gov. Used when the other providers do not answer. |
+| `NETO_MAX_CUSTODY_CKB` | Most deposits Neto holds at once. Default 3000. |
 | `NETO_ALLOW_PRIVATE_WEBHOOKS` | `1` lets webhooks point at localhost or private addresses. For local testing only. |
 | `FIBER_SHIPPER_RPC`, `FIBER_BROKER_RPC`, `FIBER_CARRIER_RPC` | Node RPC URLs. Defaults `http://127.0.0.1:8227`, `8237`, `8247`. |
 | `CKB_MINTER_PRIVATE_KEY`, `NETO_CKB_MINT=off` | Key that pays for receipt cells (default: the carrier node wallet), or turn live receipts off. |
@@ -177,7 +182,7 @@ Limits today:
 Roadmap, in the order it would be done:
 
 1. Deploy a hosted link with the API and nodes, labelled as testnet.
-2. Run the FMCSA lookup against the live API with a real key and record the result.
+2. Run the FMCSA lookup against a live provider (a WebKey, or a census CSV) and record the result.
 3. Talk to brokers, carriers and dock staff and record what they say, with permission.
 4. Replace the detention button with a dock-signed check-in.
 5. Store only a receipt hash on CKB and keep details off-chain for the parties. Done in part: each receipt cell now locks about 195 CKB instead of about 640.

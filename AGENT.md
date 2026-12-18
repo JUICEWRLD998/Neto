@@ -73,7 +73,7 @@ The event lists nine criteria and has not published weights. Same names as the a
 - Claim: the flow from draft to settlement, rejection and receipt works end to end on testnet.
 - Evidence: `evidence/p5-e2e-proof.json`, scenarios `happyPathAndRogueBroker` (line 5), `doubleBrokerCaughtAtDock` (26), `rejectedCargoCancelInvoice` (36), `insufficientLiquidityGraceful` (42), `carrierOwnNodeSettle` (108), `nusdStablecoinSettlement` (115), `walletFundedPayoutAndRefund` (132). Driver: `scripts/p5-e2e-verify.mjs`.
 - Check: read the JSON. The run requires the API with `NETO_DEMO_TOOLS=1` and live nodes.
-- Gaps: FMCSA live lookup, webhook delivery to a real endpoint and a stalled hop were never run on testnet. Hold expiry ran live with a 1 minute limit.
+- Gaps: FMCSA live lookup and webhook delivery to a real endpoint were never run on testnet. Hold expiry ran live with a 1 minute limit; a stopped broker node and an API restart mid-load ran live on 2026-12-18.
 
 ### User flow and experience
 
@@ -160,7 +160,7 @@ The event lists nine criteria and has not published weights. Same names as the a
 - The payee's USDOT number is typed by the dispatcher and is not bound to the payee's wallet or node.
 - The dispatcher receives both the owner token and the dock token, so a dispatcher can register its own hash. The dock page shows when a hash came from another device. It does not prevent it.
 - Read routes are public. Webhook routes need the admin key.
-- No test covers a stalled hop, a failed receipt mint, or a server restart in live mode. Hold expiry has unit tests and one live run with a short limit.
+- No automated test covers a failed receipt mint. Hold expiry, a stopped broker node and an API restart were each run live once by hand (scratch scripts, not committed); resume numbering and expiry have unit tests.
 - The own-node settle path does not re-run the carrier check on the server.
 - Receipt cells are public, contain R after settlement, and lock about 195 CKB each (644 CKB for the first two, which used the old format).
 - No customer interviews, no hosted link.

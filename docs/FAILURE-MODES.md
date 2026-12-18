@@ -10,7 +10,7 @@ For each failure: what triggers it, what the code does, what the evidence shows,
 
 **Evidence.** `happyPathAndRogueBroker.rogueBrokerRejected` is true. The recorded errors are `Fiber RPC [settle_invoice] (-32000): Invoice not found | Fiber RPC [settle_invoice] (-32000): Hash mismatch`.
 
-**Not tested.** A broker that refuses to forward the hash-locked payment, or goes offline mid-lock. The gateway fails the lock if the shipper's payment shows `Failed` (`lockThreeHopHoldInvoice`), and no test exercises a stalled hop.
+**Tested live on 2026-12-18 by stopping the broker node.** Not tested: a broker that is online but refuses to forward. See "A node on the route goes offline" below for the two cases that were run.
 
 ## Wrong carrier at the door
 
@@ -76,9 +76,17 @@ Receipt mints run one at a time, and each waits up to 90 seconds for the previou
 
 ## Server restarts while loads are in escrow
 
-**Behaviour.** In live mode a load with a payment hash stays in its state after restart. The hold lives on the Fiber nodes and H is in SQLite. The release key is still on the dock's device, so release still works. The detention meter does not restart, and the load log says so. In sandbox mode in-flight loads go back to draft because the sandbox keeps holds only in memory (`hydrate` in `server/src/engine.ts`).
+**Behaviour.** In live mode a load with a payment hash stays in its state after restart. The hold lives on the Fiber nodes and H is in SQLite. The release key is still on the dock's device, so release still works. The detention meter restarts from the saved free time and tick count; the time the server was down is not counted, and the load log says so. In sandbox mode in-flight loads go back to draft because the sandbox keeps holds only in memory (`hydrate` in `server/src/engine.ts`).
 
-**Evidence.** No automated test restarts the server. This follows from `hydrate`.
+**Evidence.** Live run on 2026-12-18: a load was locked and at the dock with 3 detention ticks, the API was killed and started again, the load came back in DETENTION with the same hold expiry, and the dock released it afterwards (SETTLED, receipt cell on chain). The resume numbering has unit tests (`server/test/meter-resume.test.ts`). A restart in the middle of a payout is covered by unit tests only.
+
+## A node on the route goes offline
+
+**Before the lock.** With the broker node stopped, locking a load is refused with "The broker Fiber node did not answer. Nothing was changed." The load stays a draft and no hold exists. Run live on 2026-12-18.
+
+**After the lock, at release.** With the broker stopped, the dock's release is answered with "The carrier node accepted the key, but the payment has not finished crossing the network." The load stays in DETENTION; Neto does not mark it settled. When the broker came back, the carrier node already showed the invoice as paid, and releasing again finished the settlement (SETTLED, receipt cell on chain). Before the fix of 2026-12-18 that second release failed with "Invoice is already paid" and the load stayed stuck; the settle step now checks the invoice first and only waits for the payment.
+
+**Not tested.** A route node that stays offline until the 23 hour hold limit, and a force close of a channel.
 
 ## Lock fails after the invoice was created
 
