@@ -63,13 +63,13 @@ What Neto does not do: prove who the payee carrier really is. The dispatcher typ
 | Broker fee as a Fiber routing fee, checked with `dry_run` | Working | Live run used a 6 percent fee (`brokerFeeBps` 600). |
 | Rogue broker cannot settle | Working | Run live: the broker node's `settle_invoice` is refused. This check is a test tool (needs `NETO_DEMO_TOOLS=1`). |
 | Dock creates R on its own device; server gets only H | Working | Dock page `client/src/pages/DockPage.tsx`, key code `client/src/lib/dock-key.ts`. The live script plays the dock and sends only H. No automated browser test covers the dock page. |
-| Role tokens (owner, dock) | Working | Unit tests in `server/test/access.test.ts`; the live run checks the 401 and 403 answers. |
+| Role tokens (owner, dock, carrier) | Working | Unit tests in `server/test/access.test.ts`; the live run checks the 401 and 403 answers. |
 | Door check against the payee USDOT | Working | Run live: wrong USDOT refused, right USDOT then released. |
 | FMCSA authority check | Not run live (no key, open data blocked from our machine) | Three providers, in order: the FMCSA QCMobile API (`FMCSA_WEBKEY`), the public open data on data.transportation.gov (no key; `FMCSA_SOCRATA_TOKEN` optional), and a company census CSV you download in your own browser (`FMCSA_CENSUS_CSV`). Covered by unit tests with stubbed answers. From our machine the open data host answers 403, so no provider has run live. With none available the authority shows as UNVERIFIED and does not block release. An INACTIVE answer blocks release; NOT FOUND blocks only when it comes from QCMobile. |
 | Rejection review and carrier contest | Working on testnet | When the dock rejects a wallet-funded load, the dock must give a reason and the refund waits `NETO_DISPUTE_WINDOW_MINUTES` (default 60). The carrier can contest in that time. A contested rejection stays held until the operator decides: refund the shipper, pay the carrier its agreed pay, or split. Without a contest the refund goes out when the window ends. Live suite scenario H runs both paths on Pudge: reject, contest, operator pays the carrier 100 CKB on chain; and reject with no contest, refunded when the window ends. Limit: the operator is a person at Neto, so a dispute is decided by a trusted party and not by code. |
 | Dispute evidence | Working on testnet, covered by tests | While a rejection is under review, the dock and the carrier can each add up to five notes, with an optional small photo (shrunk in the browser, at most 300 KB, kept in the database and never on chain). The dispatcher cannot add evidence for either side. The people on the load and the operator can read it, and the operator sees it beside the decision. The live suite checks it on Pudge: both sides add evidence, the dispatcher and a stranger are refused, the operator reads it. |
 | Sending links to the dock and the carrier | Working | Share buttons open the phone's share sheet, a text message, an email or WhatsApp with the link filled in. Neto sends nothing itself, so no provider key is needed. The token sits after the # in the link, which browsers never send to a server. |
-| Access without accounts | Working | There are no accounts. The My loads page lists every load this browser holds a key for, and saves them to one key file that restores them on another computer. The dock's release key is never in that file. This is recovery, not login: a person who has the file has access. |
+| Access without accounts | Working | There are no accounts. The My loads page (linked from the load console) lists every load this browser holds a key for, and saves them to one key file that restores them on another computer. The dock's release key is never in that file. This is recovery, not login: a person who has the file has access. |
 | Import loads from a CSV file | Working | `/import` reads a CSV exported from freight software, shows each row with what is wrong with it, and creates draft loads with their links. It reads a file. There is no live connection to any freight software. |
 | Database backups | Working | The server copies its database every `NETO_BACKUP_EVERY_MINUTES` (default 360) into `data/backups` and keeps the newest `NETO_BACKUP_KEEP` (default 14). `/api/health` shows the last backup time and any error. The copies sit on the same disk, so copy the folder off the machine for real protection. |
 | Default settlement asset | nUSD in the dispatch form | Freight is priced in dollars, so the form starts on nUSD, a test stablecoin paid from Neto's test pool. CKB is still there for a load you fund from your own wallet, which is the path with a real on-chain deposit, payout and refund. nUSD is a test token, not a real stablecoin. A real one needs mainnet. |
@@ -93,7 +93,7 @@ What Neto does not do: prove who the payee carrier really is. The dispatcher typ
 | Hosted product link | Not yet | The repository has a Dockerfile and `fly.toml`. Nothing is deployed. |
 | Mainnet | Not yet | Pudge testnet only. |
 | Nodes operated by independent parties | Not yet | All three `fnn` nodes run on one machine and are operated by us. |
-| Customer interviews | Not yet | None done. `design/OUTREACH.md` holds unsent drafts. |
+| Customer interviews | Not yet | None done. |
 | Settlement unit | CKB | Amounts are testnet CKB. Nothing in the app converts to a fiat price. |
 
 If the `fnn` nodes are not reachable and `NETO_MODE` is not `live`, the API starts in a labelled Sandbox Replay mode. It never mixes simulated results into live mode.
@@ -109,7 +109,7 @@ If the `fnn` nodes are not reachable and `NETO_MODE` is not `live`, the API star
 
 ## Live testnet evidence
 
-From `scripts/p5-e2e-verify.mjs`, run on 2026-12-17 against the three local nodes. The raw record is [`evidence/p5-e2e-proof.json`](./evidence/p5-e2e-proof.json).
+From `scripts/p5-e2e-verify.mjs`, last run in full on 2026-12-18 against the three local nodes. The scenarios in the first table below come from the first run on 2026-12-17. The suite has passed in full since, with the extra scenarios in the second table. The raw record is [`evidence/p5-e2e-proof.json`](./evidence/p5-e2e-proof.json).
 
 | Scenario | Result |
 |---|---|
@@ -119,6 +119,16 @@ From `scripts/p5-e2e-verify.mjs`, run on 2026-12-17 against the three local node
 | Carrier settles on its own `fnn` node | Invoice `Paid` on the carrier node in 121 ms. Receipt [`0x85de022b…20aa`](https://pudge.explorer.nervos.org/transaction/0x85de022b379f3529a6f741637096490879b18a6fba69b4a37d24fbe4373520aa). |
 | Cargo rejected | Status `CANCELLED` in 120 ms; the shipper's 27 CKB unlocked. |
 | Load larger than channel liquidity | HTTP 409 `INSUFFICIENT_LIQUIDITY`: needed 318.6 CKB, available 119.94 CKB, shortfall 198.66 CKB. |
+
+Added and re-run on 2026-12-18, with the final code:
+
+| Scenario | Result |
+|---|---|
+| nUSD load, 200 nUSD to the carrier, 8 percent broker fee | Settled in 118 ms, receipt cell [`0x532acecf…dfdd`](https://pudge.explorer.nervos.org/transaction/0x532acecf9ad93bf4d8b249ca5befc04851bbb60b61ed098461f355ad3a9edfdd) records asset nUSD. |
+| Wallet-funded load: real deposit, carrier confirms its own address, payout | Lock refused without the deposit (`FUNDING_REQUIRED`) and until the carrier confirms (`CARRIER_ADDRESS_UNCONFIRMED`). The dispatcher's token is refused (403). Deposit [`0xa8b018a7…f205`](https://pudge.explorer.nervos.org/transaction/0xa8b018a7505550c922930ab33e600080952af6844fd5a30cb55f1fd4291cf205), payout [`0xf99eb3c7…5580`](https://pudge.explorer.nervos.org/transaction/0xf99eb3c7df056a1b573e2dc6f87b84abf132d927ff94f3502f2c2de047925580) (the carrier address then holds 102 CKB). |
+| Wallet-funded load cancelled | Refund [`0x36c06923…1df5`](https://pudge.explorer.nervos.org/transaction/0x36c069234a381459ade85d3f92f1ef1add23daded4715c1b4c935e0843871df5) sent on chain to the paying address. |
+| Rejection, carrier contests, both sides add evidence, operator pays the carrier | Held during review. The dispatcher's contest and evidence are refused (403), a stranger cannot read the evidence (403), a wrong operator key is refused (401). Payout [`0xfb0e81f2…5a14`](https://pudge.explorer.nervos.org/transaction/0xfb0e81f2bb88f8ff372c8b35b301cc65b6c4b4212618b6c80e2b525cace95a14), the carrier holds 100 CKB. |
+| Rejection, nobody contests | Refunded when the review window ended, [`0x0c2616cb…bb7b`](https://pudge.explorer.nervos.org/transaction/0x0c2616cbd16365c7c2386c4705b9876935ea105b03bcb1cf30cc49f2f116bb7b), resolution `no_contest`. |
 
 The `serverSawOnlyHashBeforeRelease` field in that file means the load record showed no R before release. The script plays the dock and sends only H, so it shows the API accepts that flow. It is not an independent proof about a browser.
 
@@ -183,7 +193,7 @@ Screens: `/dispatch` (create loads), `/live` (load console), `/dock/:id` (the do
 | `server/src/fiber/gateway.ts` | Fiber JSON-RPC: lock, settle, cancel, keysend; sandbox gateway |
 | `server/src/ckb/pod-cell.ts` | Receipt cell minting and on-chain read-back |
 | `server/src/fmcsa.ts`, `webhooks.ts`, `passport.ts` | FMCSA lookup, signed webhooks, carrier passport |
-| `server/test` | Unit tests (`access`, `integrations`, `load-machine`) |
+| `server/test` | 189 unit tests (`access`, `funding`, `backup`, `custody`, `nusd`, `hold-expiry`, `meter-resume`, `fmcsa-providers`, `assistant`, `integrations`, `load-machine`, `pod-cell`) |
 | `client/src` | React app: `pages/` for screens, `lib/dock-key.ts` for the dock's key |
 | `scripts` | Node setup, channel spike, live suite, own-node settle CLI |
 | `evidence` | Raw outputs from live runs |

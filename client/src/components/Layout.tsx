@@ -4,7 +4,6 @@ import {
   Activity,
   Code2,
   FileCheck2,
-  KeyRound,
   Landmark,
   Menu,
   Moon,
@@ -33,7 +32,6 @@ interface LayoutProps {
 const APP_NAV = [
   { to: "/dispatch", label: "Shipments", icon: Package },
   { to: "/live", label: "Load console", icon: Activity },
-  { to: "/my-loads", label: "My loads", icon: KeyRound },
   { to: "/treasury", label: "Treasury", icon: Landmark },
   { to: "/receipts", label: "Receipts", icon: FileCheck2 },
   { to: "/money", label: "Money", icon: PiggyBank },

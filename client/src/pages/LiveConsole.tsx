@@ -971,6 +971,13 @@ export function LiveConsole({ snapshot, onSnapshot, apiError, onRetry }: LiveCon
                   )}
                   {copiedId === "recovery" ? "Copied" : "Copy recovery link"}
                 </Button>
+                <p>
+                  To keep access to every load you made, {" "}
+                  <Link to="/my-loads" className="text-[var(--accent-text)] underline underline-offset-2">
+                    save your key file
+                  </Link>
+                  .
+                </p>
               </CardContent>
             </Card>
           )}
