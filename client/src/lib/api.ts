@@ -107,6 +107,15 @@ export function ingestDockInvite(loadId: string): Promise<void> | null {
 }
 
 const pendingCarrierClaims = new Map<string, Promise<void>>();
+const refusedCarrierClaims = new Set<string>();
+
+/**
+ * True when the server refused to swap this device's carrier invite token, which means the link had already been
+ * opened somewhere else. If the carrier did not do that, someone else holds the carrier role for this load.
+ */
+export function carrierLinkWasAlreadyUsed(loadId: string): boolean {
+  return refusedCarrierClaims.has(loadId);
+}
 
 /** Same pattern as the dock invite: keep #t=<token>, strip the fragment, swap it for a fresh token on the server. */
 export function ingestCarrierInvite(loadId: string): Promise<void> | null {
@@ -120,7 +129,10 @@ export function ingestCarrierInvite(loadId: string): Promise<void> | null {
     body: "{}",
   })
     .then(async (res) => {
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) refusedCarrierClaims.add(loadId);
+        return;
+      }
       const data = (await res.json()) as { carrierToken?: string };
       if (data.carrierToken) setTokens(loadId, { carrier: data.carrierToken });
     })

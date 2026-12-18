@@ -4,7 +4,7 @@ import { CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { getToken, ingestCarrierInvite, netoApi } from "@/lib/api";
+import { carrierLinkWasAlreadyUsed, getToken, ingestCarrierInvite, netoApi } from "@/lib/api";
 import { cn, formatAmount, looksLikeTestnetAddress, shortAddress } from "@/lib/utils";
 import type { LoadRecord, SystemSnapshot } from "@/types";
 
@@ -33,7 +33,8 @@ export function CarrierPage({ snapshot, onSnapshot }: CarrierPageProps) {
       live = false;
     };
   }, [claim]);
-  const hasToken = claimed && !!getToken(id, "carrier");
+  const linkAlreadyUsed = claimed && carrierLinkWasAlreadyUsed(id);
+  const hasToken = claimed && !linkAlreadyUsed && !!getToken(id, "carrier");
 
   const [address, setAddress] = useState("");
   const [editing, setEditing] = useState(false);
@@ -129,6 +130,30 @@ export function CarrierPage({ snapshot, onSnapshot }: CarrierPageProps) {
       </div>
     </div>
   );
+
+  if (linkAlreadyUsed) {
+    return shell(
+      <>
+        {header}
+        {summary}
+        <div
+          role="alert"
+          className="rounded-[8px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-3 text-[13px] leading-relaxed text-[var(--status-danger-text)]"
+        >
+          This carrier link was already opened on another device. If that was not you, someone else may have set where
+          this load pays.{" "}
+          {confirmed ? (
+            <>
+              It currently pays <span className="font-mono">{shortAddress(load.carrierAddress)}</span>. If that is not
+              your wallet, do not accept this load. Ask the broker or shipper to cancel it and create a new one.
+            </>
+          ) : (
+            "No payout address is set yet. Do not accept this load until you can confirm your own address."
+          )}
+        </div>
+      </>
+    );
+  }
 
   if (!hasToken) {
     return shell(
