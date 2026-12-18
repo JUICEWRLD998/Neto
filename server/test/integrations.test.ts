@@ -12,6 +12,9 @@ import { clearFmcsaCache, lookupCarrier, mapQcMobile } from "../src/fmcsa.js";
 import { buildPassport } from "../src/passport.js";
 import { signPayload, validateWebhookUrl, verifySignature, WebhookService } from "../src/webhooks.js";
 
+// Keep unit tests off the network: no live FMCSA open-data lookups.
+process.env.FMCSA_SOCRATA = "off";
+
 const PARTIES = {
   shipperName: "Test Shipper",
   brokerName: "Test Broker",

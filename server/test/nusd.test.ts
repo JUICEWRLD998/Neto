@@ -14,6 +14,9 @@ import { channelsFor, SandboxReplayGateway } from "../src/fiber/gateway.js";
 import { buildPassport } from "../src/passport.js";
 import type { Asset, LoadRecord, PodReceipt } from "../src/types.js";
 
+// Keep unit tests off the network: no live FMCSA open-data lookups.
+process.env.FMCSA_SOCRATA = "off";
+
 const LOAD = {
   shipperName: "Test Shipper",
   brokerName: "Test Broker",

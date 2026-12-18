@@ -24,6 +24,7 @@ import {
   isInFlightStatus,
 } from "./domain/load-machine.js";
 import { CoordinatorError } from "./errors.js";
+import { CustodyMonitor } from "./custody.js";
 import { DEFAULT_FUNDING_TIMING, FundingService, type FundingTiming } from "./funding.js";
 import { lookupCarrier } from "./fmcsa.js";
 import { channelsFor, type SettlementGateway } from "./fiber/gateway.js";
@@ -72,6 +73,10 @@ export function detentionDemoMapping(
   return out;
 }
 
+/**
+ * INACTIVE blocks from any provider (a clear status code). NOT_FOUND blocks only from QCMobile: open data
+ * and the census snapshot can be incomplete or stale, so absence there is not proof. UNVERIFIED never blocks.
+ */
 function blocksRelease(f: FmcsaRecord | null | undefined): boolean {
   return (
     !!f && (f.authority === "INACTIVE" || (f.authority === "NOT_FOUND" && f.source === "FMCSA_QCMOBILE"))
@@ -148,6 +153,7 @@ export class NetoCoordinator {
   private p0Evidence: P0EvidenceCell | null;
   readonly webhooks: WebhookService;
   readonly funding: FundingService;
+  readonly custody: CustodyMonitor;
 
   private freeTimeSec: number;
   private detentionTickIntervalSec: number;
@@ -174,6 +180,12 @@ export class NetoCoordinator {
       { event: (...args) => this.pushEvent(...args), broadcast: () => this.broadcast() },
       { ...DEFAULT_FUNDING_TIMING, ...options.fundingTiming }
     );
+    this.custody = new CustodyMonitor(() => ({
+      db: this.db,
+      funding: this.funding,
+      mode: this.gateway.mode === "LIVE_FIBER_TESTNET" ? "live" : "sandbox",
+      channels: this.channels,
+    }));
     this.p0Evidence = loadP0Evidence();
     this.freeTimeSec = options.freeTimeSec ?? 5;
     this.detentionTickIntervalSec = options.detentionTickIntervalSec ?? 2;
@@ -235,7 +247,7 @@ export class NetoCoordinator {
 
     // After a restart, a live load stays in escrow: the hold TLC lives on the fnn nodes,
     // the payment hash is in the DB, and the release key is on the dock's device, so the
-    // dock can still settle. The detention meter does not resume by itself.
+    // dock can still settle. The detention meter is restarted from the saved free time and tick count.
     // The sandbox gateway keeps holds in memory only, so sandbox loads go back to DRAFT.
     for (const load of Array.from(this.loads.values())) {
       if (!isInFlightStatus(load.status)) continue;
@@ -246,7 +258,12 @@ export class NetoCoordinator {
             "system",
             "info",
             "Settlement API restarted",
-            "Escrow is intact on Fiber and the dock's release key is still valid. The detention meter is paused."
+            "Escrow is intact on Fiber and the dock's release key is still valid. The detention meter picks up where it stopped; the time the server was down is not counted."
+          );
+          this.startMeter(
+            load,
+            load.status === "AT_DOCK" ? load.freeTimeRemainingSec : 0,
+            load.detentionTicksCount
           );
         }
         continue;
@@ -519,6 +536,8 @@ export class NetoCoordinator {
     }
     const mapped = detentionDemoMapping(input.detentionFreeHours, input.detentionRateCkbPerHour, asset);
     const load = this.buildLoadRecord({ ...input, asset, fundingMode, ...mapped });
+    // The amount is first committed here, so this is where the custody cap refuses an over-cap load (nothing is saved yet).
+    if (load.fundingRequiredShannons) this.custody.assertCap(BigInt(load.fundingRequiredShannons));
     this.loads.set(load.id, load);
     this.activeLoadId = load.id;
     this.db.saveLoad(load);
@@ -564,6 +583,10 @@ export class NetoCoordinator {
   /** Checks the deposit on chain. `pending`: not in a block yet, ask again. */
   async verifyFunding(loadId: string, txHash: unknown): Promise<{ load: LoadRecord; pending: boolean }> {
     const load = this.getLoadOrThrow(loadId);
+    // Checked again at verify: other deposits may have landed since the draft was made. Only for a draft that can still take a deposit.
+    if (load.fundingMode === "wallet" && load.status === "DRAFT" && load.fundingRequiredShannons && !this.db.getFunding(load.id)) {
+      this.custody.assertCap(BigInt(load.fundingRequiredShannons));
+    }
     const outcome = await this.funding.verify(load, txHash);
     return { load, pending: outcome === "pending" };
   }
@@ -842,10 +865,17 @@ export class NetoCoordinator {
     );
     this.broadcast();
 
+    this.startMeter(load, load.freeTimeTotalSec, 0);
+    return load;
+  }
+
+  /** Runs the free-time countdown and the detention stream. Also used to resume after a restart. */
+  private startMeter(load: LoadRecord, freeTimeSec: number, ticksAlreadySent: number): void {
     this.meter.start(
       load.id,
       {
-        freeTimeSec: load.freeTimeTotalSec,
+        freeTimeSec,
+        ticksAlreadySent,
         tickIntervalMs: load.detentionTickIntervalSec * 1000,
         maxTicks: this.maxDetentionTicks,
         countdownStepMs: this.countdownStepMs,
@@ -938,8 +968,6 @@ export class NetoCoordinator {
         },
       }
     );
-
-    return load;
   }
 
   /**

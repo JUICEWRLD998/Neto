@@ -8,6 +8,8 @@ export interface WalletTreasuryInfo {
   name: string;
   address: string;
   onChainCkb: number;
+  /** Exact balance in shannons as a decimal string; onChainCkb is rounded to 2 decimals. */
+  onChainShannons: string;
   explorerUrl: string;
 }
 
@@ -103,7 +105,7 @@ export async function fetchChainTreasury(force = false): Promise<ChainTreasurySn
 
       const balances = await Promise.all(
         savedWallets.map(async (w) => {
-          if (!client) return 0;
+          if (!client) return 0n;
           try {
             const bal = await withTimeout(
               client.getBalance([
@@ -116,9 +118,9 @@ export async function fetchChainTreasury(force = false): Promise<ChainTreasurySn
               7000,
               0n
             );
-            return Number(bal) / 1e8;
+            return bal;
           } catch {
-            return 0;
+            return 0n;
           }
         })
       );
@@ -128,7 +130,8 @@ export async function fetchChainTreasury(force = false): Promise<ChainTreasurySn
           role: w.id,
           name: `${w.id.charAt(0).toUpperCase()}${w.id.slice(1)} node wallet`,
           address: w.address,
-          onChainCkb: Number(balances[idx].toFixed(2)),
+          onChainCkb: Number((Number(balances[idx]) / 1e8).toFixed(2)),
+          onChainShannons: balances[idx].toString(),
           explorerUrl: `https://pudge.explorer.nervos.org/address/${w.address}`,
         });
       });

@@ -178,6 +178,12 @@ export class NetoDatabase {
     return r ? this.fundingFrom(r as Record<string, unknown>) : null;
   }
 
+  /** Every deposit row, for the custody report. */
+  listFundings(): FundingRow[] {
+    const rows = this.db.prepare(`SELECT * FROM load_funding`).all();
+    return rows.map((r) => this.fundingFrom(r as Record<string, unknown>));
+  }
+
   getFundingByTx(txHash: string): FundingRow | null {
     const r = this.db.prepare(`SELECT * FROM load_funding WHERE tx_hash = ?`).get(txHash);
     return r ? this.fundingFrom(r as Record<string, unknown>) : null;

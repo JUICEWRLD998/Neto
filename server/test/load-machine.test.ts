@@ -15,6 +15,9 @@ import {
 import { NetoCoordinator, normalizeDot, payeeDot } from "../src/engine.js";
 import { SandboxReplayGateway } from "../src/fiber/gateway.js";
 
+// Keep unit tests off the network: no live FMCSA open-data lookups.
+process.env.FMCSA_SOCRATA = "off";
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const PARTIES = {

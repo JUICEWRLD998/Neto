@@ -10,7 +10,7 @@ import { adminToken, demoToolsEnabled, maxLoadsPerHour } from "./config.js";
 import { normalizeDot, payeeDot, type NetoCoordinator } from "./engine.js";
 import { CoordinatorError } from "./errors.js";
 import { InsufficientLiquidityError } from "./fiber/gateway.js";
-import { lookupCarrier } from "./fmcsa.js";
+import { getFmcsaStatus, lookupCarrier } from "./fmcsa.js";
 import { buildPassport } from "./passport.js";
 import { HourlyLimiter } from "./rate-limit.js";
 import type { TokenRole } from "./types.js";
@@ -139,6 +139,15 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
     };
   });
 
+  // Public and read only: what Neto owes depositors against what its own nodes hold. No secrets, no load tokens.
+  app.get<{ Querystring: { refresh?: string } }>("/api/custody", async (request, reply) => {
+    try {
+      return await coordinator.custody.get(request.query?.refresh === "1");
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
   app.get<{ Params: { txHash: string } }>("/api/receipts/verify/:txHash", async (request, reply) => {
     try {
       return await verifyPodCellOnChain(request.params.txHash);
@@ -146,6 +155,9 @@ export async function buildApp(coordinator: NetoCoordinator, options: AppOptions
       return reply.code(400).send({ error: (err as Error).message });
     }
   });
+
+  // Provider configuration and last outcome only. No keys, tokens or paths.
+  app.get("/api/fmcsa/status", async () => getFmcsaStatus());
 
   app.get<{ Params: { dot: string } }>("/api/fmcsa/:dot", async (request, reply) => {
     const dot = normalizeDot(request.params.dot);

@@ -92,14 +92,22 @@ export interface CarrierCheck {
   fmcsa?: FmcsaRecord | null;
 }
 
-/** Carrier authority record from FMCSA (QCMobile API). Without a web key: UNVERIFIED, source NOT_CONFIGURED. */
+/**
+ * Carrier authority record from FMCSA. Provider chain: QCMobile (web key), the open-data census on
+ * data.transportation.gov, then a local census CSV snapshot. With none answering: UNVERIFIED, source
+ * NOT_CONFIGURED, and `reason` says why.
+ */
 export interface FmcsaRecord {
   dot: string;
   legalName: string | null;
   mc: string | null;
   authority: "ACTIVE" | "INACTIVE" | "NOT_FOUND" | "UNVERIFIED";
-  source: "FMCSA_QCMOBILE" | "NOT_CONFIGURED";
+  source: "FMCSA_QCMOBILE" | "FMCSA_OPEN_DATA" | "FMCSA_CENSUS_SNAPSHOT" | "NOT_CONFIGURED";
   checkedAt: string;
+  /** Plain-language note: why the answer is UNVERIFIED, or why a NOT_FOUND is not proof of absence. */
+  reason?: string;
+  /** Snapshot only: when the census file was last written (file mtime). */
+  dataAsOf?: string | null;
 }
 
 /** Public delivery record for one carrier, computed only from settled receipts. */
@@ -276,4 +284,38 @@ export interface SystemSnapshot {
   loads: LoadRecord[];
   receipts: PodReceipt[];
   updatedAt: string;
+}
+
+/** One deposit Neto still owes to someone: it is not paid out or refunded yet. */
+export interface CustodyPending {
+  loadId: string;
+  /** Exact CKB, 8 decimals. */
+  amountCkb: string;
+  status: FundingStatus;
+}
+
+/**
+ * What Neto owes depositors against what its own nodes hold right now. A snapshot of Neto's own nodes,
+ * not an independent audit. CKB amounts are exact decimal strings with 8 decimals.
+ */
+export interface CustodyReport {
+  asOf: string;
+  /** "sandbox": simulated holdings, no real funds. */
+  mode: "live" | "sandbox";
+  depositAddress: string | null;
+  obligationsCkb: string;
+  holdingsCkb: string;
+  /** holdings divided by obligations, 4 decimals. Null when nothing is owed. */
+  coverageRatio: number | null;
+  /** True only when holdings are at least obligations. */
+  covered: boolean;
+  openLoads: number;
+  /** Largest deposit one load can ask for. */
+  perLoadMaxCkb: string;
+  /** Most deposits Neto holds at once (NETO_MAX_CUSTODY_CKB). */
+  totalCapCkb: string;
+  breakdown: { shipperWalletCkb: string; shipperChannelLocalCkb: string };
+  pending: CustodyPending[];
+  /** Plain-language caveat, for example when the wallet balance could not be read. */
+  note?: string;
 }

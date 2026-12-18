@@ -51,6 +51,8 @@ export class FundingService {
   /** Load ids with a payout or refund running, so a second trigger cannot send the money twice. */
   private busy = new Set<string>();
   private verifying = new Set<string>();
+  /** Loads whose payout or refund is broadcast but not yet seen in a block. The deposit still sits in the wallet, so it still counts as owed. */
+  private unconfirmed = new Set<string>();
   private jobs = new Set<Promise<unknown>>();
 
   constructor(
@@ -77,6 +79,11 @@ export class FundingService {
   static exactCkb(shannons: bigint): string {
     const frac = (shannons % SHANNONS_PER_CKB).toString().padStart(8, "0");
     return `${shannons / SHANNONS_PER_CKB}.${frac}`;
+  }
+
+  /** Load ids with a broadcast payout or refund that no block has confirmed yet (in memory, cleared by a restart). */
+  unconfirmedLoadIds(): ReadonlySet<string> {
+    return this.unconfirmed;
   }
 
   /** Copies the deposit row onto the load so snapshots and webhooks carry it. */
@@ -276,6 +283,7 @@ export class FundingService {
       return;
     }
     this.db.updateFunding(load.id, { status: "paid_out", payoutTx: sent.txHash });
+    this.unconfirmed.add(load.id);
     this.refresh(load);
     this.host.event(
       load,
@@ -334,6 +342,7 @@ export class FundingService {
       return;
     }
     this.db.updateFunding(load.id, { status: "refunded", refundTx: sent.txHash });
+    this.unconfirmed.add(load.id);
     this.refresh(load);
     this.host.event(
       load,
@@ -375,8 +384,12 @@ export class FundingService {
 
   /** The transfer returns once broadcast; this notes when a block has it. Sandbox transfers have no block to wait for. */
   private async reportCommit(load: LoadRecord, txHash: string, label: "Payout" | "Refund"): Promise<void> {
-    if (!this.chain.live) return;
+    if (!this.chain.live) {
+      this.unconfirmed.delete(load.id);
+      return;
+    }
     const committed = await this.chain.waitForCommit(txHash);
+    if (committed) this.unconfirmed.delete(load.id);
     this.host.event(
       load,
       "system",

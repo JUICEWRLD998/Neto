@@ -25,3 +25,9 @@ export function holdTtlMinutes(): number {
   const n = Number(process.env.NETO_HOLD_TTL_MINUTES);
   return Number.isFinite(n) && n >= 1 ? n : 1380;
 }
+
+/** The most deposits Neto holds at once, in whole CKB. Default 3000. */
+export function maxCustodyCkb(): number {
+  const n = Number(process.env.NETO_MAX_CUSTODY_CKB);
+  return Number.isInteger(n) && n > 0 ? n : 3000;
+}
