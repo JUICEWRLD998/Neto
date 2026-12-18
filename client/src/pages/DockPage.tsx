@@ -126,6 +126,7 @@ export function DockPage({ snapshot, onSnapshot }: DockPageProps) {
   const [reeferTempF, setReeferTempF] = useState("");
   const [inspectorName, setInspectorName] = useState("");
   const [confirmReject, setConfirmReject] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
   // Bumped after this device creates a key, so the localStorage read below runs again.
   const [, bumpKey] = useState(0);
 
@@ -530,21 +531,30 @@ export function DockPage({ snapshot, onSnapshot }: DockPageProps) {
             </div>
             <p className="text-[13px] text-[var(--text-secondary)]">
               Rejecting cancels the payment and sends the shipper's escrow back. Detention already
-              earned stays paid.
+              earned stays paid. The carrier is shown your reason and can contest it before any refund is sent.
             </p>
             {confirmReject ? (
+              <div className="space-y-2.5">
+                <label className="block space-y-1">
+                  <span className="text-[12px] text-[var(--text-secondary)]">What is wrong with the cargo?</span>
+                  <input
+                    value={rejectReason}
+                    onChange={(e) => setRejectReason(e.target.value)}
+                    maxLength={200}
+                    placeholder="For example: pallets crushed, seal broken"
+                    className={inputClass}
+                  />
+                </label>
               <div className="flex gap-2">
                 <Button
                   size="lg"
                   variant="danger"
                   className="flex-1"
-                  disabled={!hasToken || busy !== null}
+                  disabled={!hasToken || busy !== null || rejectReason.trim().length < 5}
                   onClick={() =>
                     void run("reject", () =>
                       netoApi.rejectLoad(load.id, {
-                        reason: sealNumber.trim()
-                          ? `Cargo rejected at the dock (seal ${sealNumber.trim()})`
-                          : "Cargo rejected at the dock",
+                        reason: rejectReason.trim(),
                         inspectorName: inspectorName.trim() || undefined,
                       })
                     )
@@ -561,6 +571,7 @@ export function DockPage({ snapshot, onSnapshot }: DockPageProps) {
                 >
                   Keep
                 </Button>
+              </div>
               </div>
             ) : (
               <Button

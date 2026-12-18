@@ -182,6 +182,11 @@ const CODE_MESSAGES: Record<string, string> = {
     "The carrier has not confirmed where it gets paid yet. Send it the carrier link and wait for it to confirm.",
   CARRIER_ADDRESS_LOCKED: "The payout address can only be changed before escrow is locked.",
   INVALID_ADDRESS: "That is not a CKB testnet address. It starts with ckt1.",
+  NOT_CONTESTABLE: "This rejection can no longer be contested.",
+  NOTE_REQUIRED: "Say in a few words why the rejection is wrong.",
+  NOT_IN_DISPUTE: "This load has no rejection waiting for a decision.",
+  INVALID_SPLIT: "That split is not allowed. The carrier share must be at least 100 CKB and less than its agreed pay, and the shipper must keep at least 63 CKB.",
+  INVALID_OUTCOME: "Pick refund, pay the carrier, or split.",
   ASSISTANT_DISABLED: "The assistant is not switched on for this server.",
   ASSISTANT_UPSTREAM: "The assistant could not get an answer just now. Try again in a moment.",
 };
@@ -312,6 +317,12 @@ export const netoApi = {
   /** Carrier token. The carrier says where it gets paid. */
   confirmCarrierAddress: (id: string, address: string) =>
     postJson<LoadResponse>(`/api/loads/${id}/carrier-address`, { address }, { auth: { loadId: id, role: "carrier" } }),
+  /** Carrier token. The carrier contests a rejection while its review window is open. */
+  contestRejection: (id: string, note: string) =>
+    postJson<LoadResponse>(`/api/loads/${id}/contest`, { note }, { auth: { loadId: id, role: "carrier" } }),
+  /** Operator key. Decides a contested rejection. */
+  resolveDispute: (id: string, body: { outcome: string; carrierPayCkb?: number; note?: string }) =>
+    postJson<LoadResponse>(`/api/loads/${id}/resolve-dispute`, body, { admin: true }),
   /** Owner token. Locks escrow to the hash the dock registered. */
   dispatchLoad: (id: string) =>
     postJson<LoadResponse>(`/api/loads/${id}/dispatch`, {}, { auth: { loadId: id, role: "owner" } }),

@@ -14,7 +14,27 @@ export type LoadStatus =
 
 export type FundingMode = "wallet" | "pool";
 
-export type FundingStatus = "verified" | "paid_out" | "refunded" | "payout_failed" | "refund_failed";
+export type FundingStatus =
+  | "verified"
+  | "paid_out"
+  | "refunded"
+  | "payout_failed"
+  | "refund_failed"
+  | "in_review"
+  | "disputed";
+
+/** A dock rejection of a wallet-funded load: the review window, the carrier's contest and the operator's decision. */
+export interface LoadDispute {
+  reason: string;
+  rejectedAt: string;
+  reviewUntil: string;
+  contestedAt: string | null;
+  contestNote: string | null;
+  resolvedAt: string | null;
+  resolution: "refund" | "pay_carrier" | "split" | "no_contest" | null;
+  resolutionNote: string | null;
+  carrierPaidCkb: string | null;
+}
 
 export interface FundingRecord {
   status: FundingStatus;
@@ -28,6 +48,7 @@ export interface FundingRecord {
   refundExplorerUrl: string | null;
   /** Why the last payout or refund attempt failed, when the server says. */
   error?: string | null;
+  dispute?: LoadDispute | null;
 }
 
 /** Where a shipper sends the deposit. Null on a server without a shipper wallet file. */

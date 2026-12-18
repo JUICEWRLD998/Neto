@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeftRight, ExternalLink, RefreshCw } from "lucide-react";
 import { ChannelStrip } from "@/components/ChannelStrip";
+import { DisputeDesk } from "@/components/DisputeDesk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -217,6 +218,8 @@ export function Treasury({ snapshot, onSnapshot }: TreasuryProps) {
           </table>
         </CardContent>
       </Card>
+
+      <DisputeDesk snapshot={snapshot} onSnapshot={onSnapshot} />
     </div>
   );
 }

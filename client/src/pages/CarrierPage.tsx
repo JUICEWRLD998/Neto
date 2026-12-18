@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { carrierLinkWasAlreadyUsed, getToken, ingestCarrierInvite, netoApi } from "@/lib/api";
-import { cn, formatAmount, looksLikeTestnetAddress, shortAddress } from "@/lib/utils";
+import { cn, formatAmount, formatHoldCountdown, looksLikeTestnetAddress, shortAddress } from "@/lib/utils";
 import type { LoadRecord, SystemSnapshot } from "@/types";
 
 interface CarrierPageProps {
@@ -38,6 +38,7 @@ export function CarrierPage({ snapshot, onSnapshot }: CarrierPageProps) {
 
   const [address, setAddress] = useState("");
   const [editing, setEditing] = useState(false);
+  const [contestNote, setContestNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,6 +81,81 @@ export function CarrierPage({ snapshot, onSnapshot }: CarrierPageProps) {
       setBusy(false);
     }
   };
+
+  const contest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await netoApi.contestRejection(load.id, contestNote.trim());
+      onSnapshot(res.state);
+      setContestNote("");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const dispute = load.funding?.dispute ?? null;
+  const fundingStatus = load.funding?.status;
+  const reviewLeft = dispute && fundingStatus === "in_review" ? formatHoldCountdown(dispute.reviewUntil, Date.now()) : null;
+  const resolutionText: Record<string, string> = {
+    no_contest: "The review window ended with no contest, so the deposit went back to the shipper.",
+    refund: "An operator decided for the shipper, so the deposit went back to the shipper.",
+    pay_carrier: "An operator decided for you. You were paid your agreed pay.",
+    split: `An operator split the deposit. You were paid ${dispute?.carrierPaidCkb ?? "part of"} CKB.`,
+  };
+
+  const disputeCard = load.status === "CANCELLED" && dispute && (
+    <Card>
+      <CardHeader>
+        <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">The dock rejected this load</h2>
+        <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">Reason given: {dispute.reason}</p>
+      </CardHeader>
+      <CardContent className="space-y-3 text-[13px] leading-relaxed">
+        {fundingStatus === "in_review" && (
+          <>
+            <p className="text-[var(--text-secondary)]">
+              Your pay goes back to the shipper {reviewLeft ? `in ${reviewLeft}` : "now"} unless you contest. If the cargo
+              was fine, say so. An operator decides, and the money stays held until then.
+            </p>
+            {hasToken ? (
+              <form onSubmit={contest} className="space-y-2">
+                <label className="block space-y-1">
+                  <span className="text-[12px] text-[var(--text-secondary)]">Why is the rejection wrong?</span>
+                  <textarea
+                    value={contestNote}
+                    onChange={(e) => setContestNote(e.target.value)}
+                    maxLength={500}
+                    rows={3}
+                    className="w-full rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 py-2 text-[14px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </label>
+                {error && (
+                  <div role="alert" className="text-[var(--status-danger-text)]">
+                    {error}
+                  </div>
+                )}
+                <Button type="submit" variant="danger" disabled={busy || contestNote.trim().length < 3}>
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  Contest the rejection
+                </Button>
+              </form>
+            ) : (
+              <p className="text-[var(--text-muted)]">Open your carrier link on this device to contest.</p>
+            )}
+          </>
+        )}
+        {fundingStatus === "disputed" && (
+          <p className="text-[var(--text-secondary)]">
+            You contested: {dispute.contestNote}. The deposit is held until an operator decides.
+          </p>
+        )}
+        {dispute.resolution && <p className="text-[var(--text-secondary)]">{resolutionText[dispute.resolution]}</p>}
+      </CardContent>
+    </Card>
+  );
 
   const header = (
     <div className="flex items-center justify-between">
@@ -161,6 +237,7 @@ export function CarrierPage({ snapshot, onSnapshot }: CarrierPageProps) {
         {header}
         {summary}
         {confirmedCard}
+        {disputeCard}
         <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">
           This device does not have the carrier link for this load. Open the link the dispatcher sent you on this device
           to set or change where you get paid.
@@ -176,6 +253,7 @@ export function CarrierPage({ snapshot, onSnapshot }: CarrierPageProps) {
       {header}
       {summary}
       {confirmedCard}
+      {disputeCard}
 
       {showForm ? (
         <form onSubmit={submit} className="space-y-3">

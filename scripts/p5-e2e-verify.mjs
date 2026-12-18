@@ -607,6 +607,103 @@ proof.scenarios.walletFundedPayoutAndRefund = {
   userWalletBalanceBeforeCkb: ccc.fixedPointToString(userBefore),
 };
 
+// 8. Scenario H: a dock rejection of a wallet-funded load is reviewed before the refund. The carrier can contest,
+// and an operator decides. Needs the API to run with NETO_ADMIN_TOKEN (the same value in this script's environment)
+// and NETO_DISPUTE_WINDOW_MINUTES=1.
+const ADMIN_KEY = process.env.NETO_ADMIN_TOKEN;
+assert(ADMIN_KEY, "Set NETO_ADMIN_TOKEN to the value the API runs with, to run scenario H");
+async function adminReq(route, body, key = ADMIN_KEY) {
+  const res = await fetch(`${API}${route}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(key ? { "X-Neto-Admin": key } : {}) },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, ok: res.ok, data: await res.json() };
+}
+
+async function fundedLockedWalletLoad(origin, destination, payoutAddress) {
+  const d = await req("POST", "/api/loads", {
+    ...G_PARTIES,
+    origin,
+    destination,
+    equipment: "53' Dry Van",
+    carrierNetCkb: 100,
+    brokerFeeBps: 600,
+    freeTimeSec: 3,
+    detentionRateCkbPerTick: 0.5,
+  });
+  assert(d.ok, `Scenario H create failed: ${JSON.stringify(d.data)}`);
+  const load = d.data.load;
+  const tokens = d.data.tokens;
+  const key = dockKey();
+  await req("POST", `/api/loads/${load.id}/dock-hash`, { paymentHash: key.paymentHash }, tokens.dock);
+  const depositTx = await sendDeposit(load);
+  await verifyDeposit(load.id, tokens.owner, depositTx);
+  const confirmed = await req("POST", `/api/loads/${load.id}/carrier-address`, { address: payoutAddress }, tokens.carrier);
+  assert(confirmed.ok, `Scenario H carrier confirm failed: ${JSON.stringify(confirmed.data)}`);
+  const locked = await req("POST", `/api/loads/${load.id}/dispatch`, {}, tokens.owner);
+  assert(locked.ok && locked.data.load.status === "LOCKED", `Scenario H lock failed: ${JSON.stringify(locked.data)}`);
+  const arrived = await req("POST", `/api/loads/${load.id}/arrive-dock`, {}, tokens.dock);
+  assert(arrived.ok, "Scenario H arrive failed");
+  return { load, tokens, depositTx };
+}
+
+// H1: the dock rejects, the carrier contests, the operator decides for the carrier, and the carrier is paid on chain.
+const carrierH = new ccc.SignerCkbPrivateKey(chain, `0x${crypto.randomBytes(32).toString("hex")}`);
+const addressH = await carrierH.getRecommendedAddress();
+const lockH = (await ccc.Address.fromString(addressH, chain)).script;
+const h1 = await fundedLockedWalletLoad("Tulsa, OK", "Wichita, KS", addressH);
+const rejH = await req("POST", `/api/loads/${h1.load.id}/reject-load`, { reason: "Pallets crushed at the door" }, h1.tokens.dock);
+assert(rejH.ok && rejH.data.load.status === "CANCELLED", `Scenario H reject failed: ${JSON.stringify(rejH.data)}`);
+await sleep(4000);
+const reviewH = (await req("GET", "/api/state")).data.loads.find((l) => l.id === h1.load.id);
+assert(reviewH.funding.status === "in_review" && !reviewH.funding.refundTx, `Expected the refund to wait, got ${reviewH.funding.status} ${reviewH.funding.refundTx}`);
+assert(reviewH.funding.dispute.reason === "Pallets crushed at the door", "The dock's reason was not recorded");
+const ownerContest = await req("POST", `/api/loads/${h1.load.id}/contest`, { note: "unfair" }, h1.tokens.owner);
+assert(ownerContest.status === 403, `The dispatcher must not contest for the carrier, got ${ownerContest.status}`);
+const contestH = await req("POST", `/api/loads/${h1.load.id}/contest`, { note: "Cargo was fine at the door, photos taken" }, h1.tokens.carrier);
+assert(contestH.ok, `Contest failed: ${JSON.stringify(contestH.data)}`);
+const noKeyH = await adminReq(`/api/loads/${h1.load.id}/resolve-dispute`, { outcome: "pay_carrier" }, "wrong-key");
+assert(noKeyH.status === 401, `A wrong operator key must be refused, got ${noKeyH.status}`);
+const decideH = await adminReq(`/api/loads/${h1.load.id}/resolve-dispute`, { outcome: "pay_carrier", note: "Photos show intact cargo" });
+assert(decideH.ok, `Operator decision failed: ${JSON.stringify(decideH.data)}`);
+const paidH = await waitForState(h1.load.id, (l) => l?.funding?.payoutTx || l?.funding?.status === "disputed" && l.funding.error, "the dispute payout");
+assert(paidH.funding.status === "paid_out", `Dispute payout failed: ${paidH.funding.status} ${paidH.funding.error}`);
+const payoutH = await chain.waitTransaction(paidH.funding.payoutTx, 0, 180_000);
+assert(payoutH?.status === "committed", `Dispute payout tx did not commit: ${payoutH?.status}`);
+const balanceH = await balanceOf(lockH);
+assert(balanceH === ccc.fixedPointFrom("100"), `Carrier holds ${ccc.fixedPointToString(balanceH)} CKB, expected 100`);
+console.log(`[8/8] Scenario H1: rejected, contested, operator paid the carrier ${paidH.funding.payoutTx} (100 CKB on chain)`);
+
+// H2: the dock rejects and nobody contests. The refund goes out when the window ends.
+const h2 = await fundedLockedWalletLoad("Omaha, NE", "Des Moines, IA", carrierAddress);
+const rejH2 = await req("POST", `/api/loads/${h2.load.id}/reject-load`, { reason: "Seal number did not match" }, h2.tokens.dock);
+assert(rejH2.ok, `Scenario H2 reject failed: ${JSON.stringify(rejH2.data)}`);
+const refundedH2 = await waitForState(h2.load.id, (l) => l?.funding?.refundTx || l?.funding?.status === "refund_failed", "the refund after the review window");
+assert(refundedH2.funding.status === "refunded", `Refund after review failed: ${refundedH2.funding.status}`);
+assert(refundedH2.funding.dispute.resolution === "no_contest", `Expected no_contest, got ${refundedH2.funding.dispute.resolution}`);
+const refundDoneH2 = await chain.waitTransaction(refundedH2.funding.refundTx, 0, 180_000);
+assert(refundDoneH2?.status === "committed", "Refund after review did not commit");
+const refundTxH2 = await chain.getTransaction(refundedH2.funding.refundTx);
+const refundOutH2 = refundTxH2.transaction.outputs.find((o) => o.lock.eq(userLock));
+assert(refundOutH2 && refundOutH2.capacity === BigInt(h2.load.fundingRequiredShannons) - 100_000n, "Refund after review has the wrong amount");
+console.log(`      Scenario H2: no contest, refund ${refundedH2.funding.refundTx} sent after the window`);
+
+proof.scenarios.rejectionReview = {
+  contestedLoadId: h1.load.id,
+  depositTx: h1.depositTx,
+  heldDuringReview: reviewH.funding.status,
+  dispatcherContestRefusedHttpStatus: ownerContest.status,
+  wrongOperatorKeyRefusedHttpStatus: noKeyH.status,
+  operatorOutcome: "pay_carrier",
+  disputePayoutTx: paidH.funding.payoutTx,
+  carrierBalanceCkb: ccc.fixedPointToString(balanceH),
+  uncontestedLoadId: h2.load.id,
+  uncontestedDepositTx: h2.depositTx,
+  uncontestedRefundTx: refundedH2.funding.refundTx,
+  uncontestedResolution: refundedH2.funding.dispute.resolution,
+};
+
 const outPath = path.resolve("evidence/p5-e2e-proof.json");
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
 fs.writeFileSync(outPath, JSON.stringify(proof, null, 2));

@@ -155,7 +155,40 @@ export function MoneyTrail({ load, isOwner, busy, onRetryPayout, onRetryRefund }
 
   // 5. The on-chain refund to the shipper (wallet loads that were rejected or cancelled after funding).
   if (wallet && cancelled && f) {
-    if (f.status === "refund_failed") {
+    if (f.status === "in_review") {
+      steps.push({
+        id: "refund",
+        label: "Shipper refund",
+        tone: "wait",
+        text: f.dispute
+          ? `The dock rejected the load (${f.dispute.reason}). The refund waits until ${new Date(f.dispute.reviewUntil).toLocaleString()} so the carrier can contest.`
+          : "The rejection is under review before the refund is sent.",
+      });
+    } else if (f.status === "disputed") {
+      steps.push({
+        id: "refund",
+        label: "Shipper refund",
+        tone: "wait",
+        text: "The carrier contested the rejection. The deposit is held until an operator decides.",
+      });
+    } else if (f.status === "paid_out") {
+      steps.push({
+        id: "refund",
+        label: "Carrier payout after dispute",
+        tone: "done",
+        text: (
+          <>
+            {f.dispute?.carrierPaidCkb ?? load.carrierNetCkb} CKB to {shortAddress(load.carrierAddress)}
+            {f.payoutTx && (
+              <>
+                {" "}
+                <TxLink hash={f.payoutTx} url={f.payoutExplorerUrl} />
+              </>
+            )}
+          </>
+        ),
+      });
+    } else if (f.status === "refund_failed") {
       steps.push({
         id: "refund",
         label: "Shipper refund",
