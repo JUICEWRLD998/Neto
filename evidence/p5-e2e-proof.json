@@ -1,16 +1,16 @@
 {
-  "verifiedAt": "2026-12-17T19:05:32.770Z",
+  "verifiedAt": "2026-12-18T07:29:39.693Z",
   "apiBase": "http://127.0.0.1:4000",
   "scenarios": {
     "happyPathAndRogueBroker": {
-      "loadId": "NT-6246",
+      "loadId": "NT-9884",
       "brokerFeeBps": 600,
       "rogueBrokerRejected": true,
       "rogueBrokerRpcError": "Fiber RPC [settle_invoice] (-32000): Invoice not found | Fiber RPC [settle_invoice] (-32000): Hash mismatch",
-      "detentionTicks": 3,
-      "detentionTotalCkb": 1.5,
-      "settleElapsedMs": 119,
-      "ckbReceiptTxHash": "0xf83c200848dd35fdeaced76c06ea5b6d9c35079da8db27a6849a56dc30e6a859",
+      "detentionTicks": 6,
+      "detentionTotalCkb": 3,
+      "settleElapsedMs": 200,
+      "ckbReceiptTxHash": "0x54ac4d20468f00c4a6082efe24f260ed6812525b8cdc50111f245060dc8b2c19",
       "ckbTxStatus": "committed",
       "sha256Valid": true,
       "sealNumber": null,
@@ -24,19 +24,19 @@
       }
     },
     "doubleBrokerCaughtAtDock": {
-      "loadId": "NT-6246",
+      "loadId": "NT-9884",
       "payeeDot": "DOT-99000001",
       "wrongCarrierAtDoor": "DOT-7777777",
       "releaseRefusedHttpStatus": 400,
       "releaseRefusedError": "The last carrier check failed (DOT-7777777 at the door, payee DOT-99000001). Verify the right carrier before releasing the key.",
       "forgedKeyHttpStatus": 400,
-      "forgedKeyError": "Release key does not match load NT-6246: SHA256(key) is not the payment hash the dock published",
+      "forgedKeyError": "Release key does not match load NT-9884: SHA256(key) is not the payment hash the dock published",
       "rightCarrierVerified": true
     },
     "rejectedCargoCancelInvoice": {
-      "loadId": "NT-8402",
+      "loadId": "NT-6205",
       "status": "CANCELLED",
-      "cancelElapsedMs": 132,
+      "cancelElapsedMs": 115,
       "shipperTotalUnlockedCkb": 27
     },
     "insufficientLiquidityGraceful": {
@@ -44,15 +44,15 @@
       "code": "INSUFFICIENT_LIQUIDITY",
       "channelLabel": "Shipper -> Broker",
       "requiredCkb": 318.6,
-      "availableCkb": 151.26,
-      "shortfallCkb": 167.34
+      "availableCkb": 141,
+      "shortfallCkb": 177.6
     },
     "treasuryAndRebalance": {
-      "tipBlockNumber": 23419804,
+      "tipBlockNumber": 23425356,
       "wallets": [
         {
           "role": "shipper",
-          "onChainCkb": 10968,
+          "onChainCkb": 11075.1,
           "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvyrcmcyt44p05rkuz5t7gmng3dmwj2gmgvj3trd"
         },
         {
@@ -62,7 +62,7 @@
         },
         {
           "role": "carrier",
-          "onChainCkb": 5700,
+          "onChainCkb": 4428.5,
           "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq2yzvty2x0v4924rpvae4h3te69ysmt92g4e53vx"
         }
       ],
@@ -70,82 +70,85 @@
         {
           "label": "Shipper -> Broker (Freight Hop 1)",
           "asset": "CKB",
-          "localCkb": 280.86,
-          "remoteCkb": 119.14
+          "localCkb": 270.6,
+          "remoteCkb": 129.4
         },
         {
           "label": "Broker -> Carrier (Freight Hop 2)",
           "asset": "CKB",
-          "localCkb": 247,
-          "remoteCkb": 153
+          "localCkb": 230,
+          "remoteCkb": 170
         },
         {
           "label": "Shipper -> Carrier (0% Detention Stream)",
           "asset": "CKB",
-          "localCkb": 46,
-          "remoteCkb": 54
+          "localCkb": 35.5,
+          "remoteCkb": 64.5
         },
         {
           "label": "Shipper -> Broker (nUSD Freight Hop 1)",
           "asset": "nUSD",
-          "localCkb": 45143,
-          "remoteCkb": 4857
+          "localCkb": 44927,
+          "remoteCkb": 5073
         },
         {
           "label": "Broker -> Carrier (nUSD Freight Hop 2)",
           "asset": "nUSD",
-          "localCkb": 15600,
-          "remoteCkb": 4400
+          "localCkb": 15400,
+          "remoteCkb": 4600
         },
         {
           "label": "Shipper -> Carrier (nUSD 0% Detention Stream)",
           "asset": "nUSD",
-          "localCkb": 9960,
-          "remoteCkb": 40
+          "localCkb": 9958.5,
+          "remoteCkb": 41.5
         }
       ]
     },
     "carrierOwnNodeSettle": {
-      "loadId": "NT-5060",
+      "loadId": "NT-6099",
       "carrierNodeInvoiceStatus": "Paid",
-      "carrierNodeSettleMs": 119,
+      "carrierNodeSettleMs": 126,
       "settledVia": "own-node",
-      "ckbReceiptTxHash": "0xaf935ac142da6b876758ce10b049b62ccfc65d28d63c2e884b9cf16f0d381749"
+      "ckbReceiptTxHash": "0x5344105bb83bcb9392eaf44404e94fd76080a18014758801bab107fd8c3782ff"
     },
     "nusdStablecoinSettlement": {
-      "loadId": "NT-9019",
+      "loadId": "NT-4031",
       "asset": "nUSD",
       "carrierNet": 200,
       "brokerFeeBps": 800,
       "brokerFee": 16,
       "shipperTotalHeld": 216,
-      "detentionTicks": 3,
-      "detentionTotal": 1.5,
-      "settleElapsedMs": 110,
+      "detentionTicks": 4,
+      "detentionTotal": 2,
+      "settleElapsedMs": 122,
       "receiptAsset": "nUSD",
-      "ckbReceiptTxHash": "0xdd4d20f0bcf8989198766dd0547eba3c76ddcfd2237b59ba31df0b7e0b0ed21f",
-      "ckbTxStatus": "pending",
+      "ckbReceiptTxHash": "0xe19b68170ec8aac11ef7a73c9d9d47d4128d0c0117d32809da877c88d9877da9",
+      "ckbTxStatus": "committed",
       "cellAsset": "nUSD",
       "sha256Valid": true,
       "dockKeyMadeByClient": true
     },
     "walletFundedPayoutAndRefund": {
-      "loadId": "NT-5612",
+      "loadId": "NT-9317",
       "fundingRequiredCkb": 107,
-      "fundingRequiredCkbExact": "107.09279606",
-      "depositTx": "0x88bd7e1b544ae17a89648c53d44eb9c1920fad4c3118ffae0f1b82752d41a327",
+      "fundingRequiredCkbExact": "107.07953035",
+      "depositTx": "0x80862e972c3969e254623b3ba4a0b4008ac054a8d6c6d018f3792d37df761293",
       "lockRefusedWithoutDeposit": "FUNDING_REQUIRED",
+      "lockRefusedUntilCarrierConfirmed": "CARRIER_ADDRESS_UNCONFIRMED",
+      "dispatcherTokenCannotSetPayoutAddress": 403,
+      "carrierInviteTokenSwappedOnClaim": 403,
       "depositReuseRefusedHttpStatus": 409,
       "funderIsUserWallet": true,
-      "payoutTx": "0x26759d99e41606f90d02a0de016bfa4e6e43111457f1acd6eb4318925a342ce9",
+      "payoutTx": "0xc7c1d6ec90778294c083a9bccc1894c2da6b06fe83b3258c39b61d7a61c7c3fc",
       "carrierNetCkb": 100,
-      "detentionTotalCkb": 1.5,
-      "carrierAddressBalanceCkb": "101.5",
-      "refundLoadId": "NT-4797",
-      "refundDepositTx": "0xa08903d2ca4a2180fe9524c064bdc972abd917f4103fa56d04eb027ad093b0ae",
-      "refundTx": "0x70c715b7072a8989d62f07bfa2493b243b8e1ac307f67ea79fca22042666a563",
-      "refundOutputCkb": "107.01237719",
-      "userWalletBalanceBeforeCkb": "985.99797216"
+      "detentionTotalCkb": 2,
+      "carrierAddressBalanceCkb": "102",
+      "refundLoadId": "NT-6092",
+      "refundDepositTx": "0xf727675777aed7b5a7c5435c1f349c5e0f307b00a4ab14a4199fe94aa21953c5",
+      "refundTx": "0x18baebfcc2c572a042a7450021d64c162be086de52455ad476d93db0f992f1d6",
+      "refundOutputCkb": "107.08893644",
+      "userWalletBalanceBeforeCkb": "878.90416152"
     }
   }
 }
