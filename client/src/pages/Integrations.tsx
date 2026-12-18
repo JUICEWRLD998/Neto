@@ -209,6 +209,34 @@ const ENDPOINTS: Endpoint[] = [
     response: `{ "load": { "id": "1042", "funding": { "status": "refunded", "refundTx": "0x…" } }, "state": { "…": "snapshot" } }`,
   },
   {
+    id: "contest",
+    method: "POST",
+    path: "/api/loads/:id/contest",
+    auth: "Carrier token",
+    summary:
+      "When the dock rejects a wallet-funded load, the refund waits for a review window (NETO_DISPUTE_WINDOW_MINUTES, default 60) and funding.status is in_review. The carrier can contest in that time with a written reason of 3 to 500 characters. The status becomes disputed and the deposit stays held until the operator decides. After the window, or without a token, it returns 409 NOT_CONTESTABLE or 403.",
+    body: `{ "note": "Cargo was fine at the door, photos taken" }`,
+    curl: `curl -X POST $NETO/api/loads/1042/contest \\
+  -H "Content-Type: application/json" \\
+  -H "X-Neto-Token: $CARRIER_TOKEN" \\
+  -d '{"note":"Cargo was fine at the door, photos taken"}'`,
+    response: `{ "load": { "id": "1042", "funding": { "status": "disputed", "dispute": { "contestNote": "…" } } }, "state": { "…": "snapshot" } }`,
+  },
+  {
+    id: "resolve-dispute",
+    method: "POST",
+    path: "/api/loads/:id/resolve-dispute",
+    auth: "Operator key",
+    summary:
+      "The operator decides a contested rejection. outcome is refund (deposit back to the payer), pay_carrier (the carrier gets its agreed pay, the rest stays as the broker's disclosed fee) or split (carrierPayCkb to the carrier, at least 100 and less than the agreed pay, and the rest back to the payer, at least 63). Needs the X-Neto-Admin header, and NETO_ADMIN_TOKEN must be set on the server: demo tools do not open this route.",
+    body: `{ "outcome": "split", "carrierPayCkb": 150, "note": "Half the pallets were damaged" }`,
+    curl: `curl -X POST $NETO/api/loads/1042/resolve-dispute \\
+  -H "Content-Type: application/json" \\
+  -H "X-Neto-Admin: $NETO_ADMIN_TOKEN" \\
+  -d '{"outcome":"refund","note":"Photos show crushed pallets"}'`,
+    response: `{ "load": { "id": "1042", "funding": { "status": "refunded", "dispute": { "resolution": "refund" } } }, "state": { "…": "snapshot" } }`,
+  },
+  {
     id: "carrier-address",
     method: "POST",
     path: "/api/loads/:id/carrier-address",

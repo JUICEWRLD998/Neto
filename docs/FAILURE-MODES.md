@@ -28,9 +28,11 @@ For each failure: what triggers it, what the code does, what the evidence shows,
 
 **Behaviour.** The detention meter stops. The carrier node cancels the hold invoice (`cancel_invoice`). The gateway waits until the shipper's payment shows `Failed`, up to 20 seconds, so the shipper's locked funds are free again. The load becomes `CANCELLED`, the inspection record says `DAMAGED` with the reason, and the `load.cancelled` webhook fires. No receipt cell is written (`rejectDamagedLoad`).
 
+**Review window (wallet-funded loads).** The dock must give a reason. The Fiber payment is cancelled at once, but the on-chain refund of the deposit waits `NETO_DISPUTE_WINDOW_MINUTES` (default 60). The funding status is `in_review`. The carrier, with its own token, can contest with a written reason, and the status becomes `disputed`. A contested rejection is never refunded by the timer. The operator, with `NETO_ADMIN_TOKEN` (demo tools do not replace it), decides: `refund` sends the deposit back, `pay_carrier` pays the carrier its agreed pay and keeps the rest as the broker's disclosed fee, and `split` pays the carrier a chosen part (at least 100 CKB, less than the agreed pay) and refunds the rest, which must be at least 63 CKB. With no contest, the watcher refunds when the window ends and records `no_contest`. A window of 0 refunds at once. Tests: `server/test/funding.test.ts`, "Rejection review, contest and operator decision".
+
 **Evidence.** `rejectedCargoCancelInvoice`: status `CANCELLED`, 120 ms, 27 CKB unlocked for the shipper.
 
-**Limits.** Detention ticks already sent by keysend are final payments and are not reversed. If the dock leaves the reason blank, the server writes a default reason and a default inspector name (`rejectDamagedLoad`). Treat those fields as unreliable unless the dock filled them in.
+**Limits.** The decision is made by a person at Neto, so disputes are not trustless: a carrier and a shipper both trust the operator. Neto has no evidence upload and no appeal. Pool-funded loads (testnet only) have no deposit and no review window. Detention ticks already sent by keysend are final payments and are not reversed. If the dock leaves the reason blank, the server writes a default reason and a default inspector name (`rejectDamagedLoad`). Treat those fields as unreliable unless the dock filled them in.
 
 ## Insufficient channel liquidity
 

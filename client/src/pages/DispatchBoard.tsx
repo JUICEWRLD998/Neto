@@ -137,6 +137,8 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
   const addressValue = carrierAddress.trim();
   const addressInvalid = walletMode && addressValue !== "" && !looksLikeTestnetAddress(addressValue);
   const sendAmount = Math.ceil(previewTotalLock) + 1;
+  // Quick pay today: Uber Freight publishes 2.5%, and fees run 1% to 5% (docs/MARKET.md). The carrier pays none of it here.
+  const previewQuickPayCost = Number((netNum * 0.025).toFixed(previewDigits));
 
   const handleCreateLoad = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -676,6 +678,12 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                       {formatAmount(previewTotalLock, asset)}
                     </span>
                   </div>
+                  {previewQuickPayCost > 0 && (
+                    <div className="flex justify-between text-[var(--text-secondary)]">
+                      <span>Quick pay would cost the carrier, about</span>
+                      <span className="text-[var(--text-primary)]">{formatAmount(previewQuickPayCost, asset)}</span>
+                    </div>
+                  )}
                   {walletMode && previewTotalLock > 0 && (
                     <div className="flex justify-between text-[var(--text-secondary)]">
                       <span>You will send, about</span>
@@ -691,6 +699,11 @@ export function DispatchBoard({ snapshot, onSnapshot }: DispatchBoardProps) {
                     ? "nUSD is a test stablecoin funded from Neto's test pool. The load starts as a draft. The dock registers its own release key, then you lock escrow. "
                     : "This server has no deposit address, so the load is funded from Neto's test pool. The load starts as a draft. The dock registers its own release key, then you lock escrow. "}
                   {walletMode && CUSTODY_SENTENCE}
+                </p>
+                <p className="text-[12px] text-[var(--text-muted)]">
+                  The carrier is paid when the dock releases the load and pays no quick-pay fee. The trade: whoever funds the
+                  load pays it before pickup, not 30 days or more after delivery. The quick-pay figure uses 2.5%, the rate Uber
+                  Freight publishes. Brokers charge 1% to 5%.
                 </p>
 
                 {formError && (

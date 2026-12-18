@@ -18,6 +18,8 @@ Access is by tokens and by R. There are no user accounts.
 | Register the dock's H | `POST /api/loads/:id/dock-hash` | Dock token, only while the load is a draft |
 | Swap the carrier invite token | `POST /api/loads/:id/carrier-claim` | Carrier invite token. Returns a fresh token, so the link the dispatcher holds stops working. |
 | Confirm the payout address | `POST /api/loads/:id/carrier-address` | Carrier token, only while the load is a draft. The dispatcher's owner token is refused. |
+| Contest a rejection | `POST /api/loads/:id/contest` | Carrier token, only while the rejection is in its review window |
+| Decide a contested rejection | `POST /api/loads/:id/resolve-dispute` | Operator key (`NETO_ADMIN_TOKEN`). Refused when no key is configured, even with demo tools on. |
 | Lock escrow | `POST /api/loads/:id/dispatch` | Owner token. Refused with `DOCK_HASH_MISSING` until H exists. |
 | Confirm arrival | `POST /api/loads/:id/arrive-dock` | Dock token |
 | Check the carrier at the door | `POST /api/loads/:id/carrier-check` | Dock token |
