@@ -129,17 +129,25 @@ export class FiberRpcClient {
   }
 
   async call<T>(method: string, params: unknown[] = [], timeoutMs = 15_000): Promise<T> {
-    const res = await fetch(this.rpcUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: this.nextId++,
-        method,
-        params,
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    let res: Response;
+    try {
+      res = await fetch(this.rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: this.nextId++,
+          method,
+          params,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      // A node that is down or too slow shows up as "fetch failed". Say which node, in words a user can act on.
+      throw new Error(
+        `The ${this.label} Fiber node did not answer (${method}). Nothing was changed. Check that the node is running and try again.`
+      );
+    }
 
     if (!res.ok) {
       throw new Error(`HTTP ${res.status} calling ${method} on ${this.label} (${this.rpcUrl})`);

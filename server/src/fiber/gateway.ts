@@ -696,17 +696,33 @@ export class LiveFiberGateway implements SettlementGateway {
 
   async settleHoldInvoice(paymentHash: string, preimage: string): Promise<SettleHoldResult> {
     const t0 = Date.now();
-    await this.carrier.settleInvoice(paymentHash, preimage);
+    // Settling twice is safe to ask for: if a node on the route was offline, the carrier node may already have taken
+    // the key while the payment is still crossing the network. Then only the wait is left to do.
+    const invoice = await this.carrier.getInvoice(paymentHash).catch(() => null);
+    if (invoice?.status !== "Paid") {
+      try {
+        await this.carrier.settleInvoice(paymentHash, preimage);
+      } catch (err) {
+        if (!/already paid/i.test((err as Error).message)) throw err;
+      }
+    }
 
-    const settled = await waitFor(
-      async () => {
-        const p = await this.shipper.getPayment(paymentHash);
-        return p.status === "Success" ? p : null;
-      },
-      `Shipper 3-hop payment settlement (${paymentHash})`,
-      20_000,
-      100
-    );
+    let settled;
+    try {
+      settled = await waitFor(
+        async () => {
+          const p = await this.shipper.getPayment(paymentHash);
+          return p.status === "Success" ? p : null;
+        },
+        `Shipper 3-hop payment settlement (${paymentHash})`,
+        20_000,
+        100
+      );
+    } catch {
+      throw new Error(
+        "The carrier node accepted the key, but the payment has not finished crossing the network. A node on the route may be offline. Nothing is lost: release again in a minute to finish."
+      );
+    }
 
     const settleElapsedMs = Date.now() - t0;
     const channels = await this.refreshChannels();
